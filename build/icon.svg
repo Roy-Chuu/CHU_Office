@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2a4ac4"/>
+      <stop offset="100%" stop-color="#4f34b2"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#386ef6"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#bg)"/>
+  <rect x="316" y="202" width="464" height="580" rx="34" fill="#cddcff" opacity="0.36"/>
+  <rect x="290" y="214" width="464" height="580" rx="34" fill="#e2ecff" opacity="0.56"/>
+  <rect x="252" y="220" width="472" height="592" rx="36" fill="#ffffff"/>
+  <rect x="314" y="304" width="196" height="80" rx="18" fill="url(#badge)"/>
+  <text x="412" y="357" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-weight="800" font-size="40" fill="#ffffff">CHU</text>
+  <circle cx="558" cy="344" r="11" fill="#3b82f6"/>
+  <circle cx="590" cy="344" r="11" fill="#ef4444"/>
+  <circle cx="622" cy="344" r="11" fill="#f97316"/>
+  <circle cx="654" cy="344" r="11" fill="#10b981"/>
+  <rect x="318" y="441" width="340" height="26" rx="12" fill="#334155" opacity="0.85"/>
+  <rect x="318" y="493" width="276" height="22" rx="11" fill="#64748b" opacity="0.55"/>
+  <rect x="318" y="539" width="340" height="22" rx="11" fill="#64748b" opacity="0.45"/>
+  <rect x="318" y="585" width="244" height="22" rx="11" fill="#64748b" opacity="0.45"/>
+  <rect x="314" y="630" width="316" height="56" rx="12" fill="#3b82f6" opacity="0.22"/>
+  <rect x="320" y="647" width="296" height="22" rx="11" fill="#2563eb" opacity="0.88"/>
+  <rect x="318" y="705" width="264" height="22" rx="11" fill="#64748b" opacity="0.35"/>
+</svg>

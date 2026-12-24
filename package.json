@@ -1,0 +1,111 @@
+{
+  "name": "chu-office",
+  "version": "1.0.0",
+  "description": "macOS 10.13.6 High Sierra compatible integrated document viewer (HWP/HWPX/PDF/PPTX/PPT/DOCX/DOC/XLSX/XLS/CSV/MD/TXT)",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "chuOffice": {
+    "githubRepo": "Roy-Chuu/CHU_Office"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build:renderer": "vite build",
+    "build": "node scripts/generate-icon.mjs && vite build",
+    "start": "npm run build:renderer && electron .",
+    "pack:mac-x64": "npm run build && electron-builder --mac --x64 --publish never",
+    "pack:win-dir": "npm run build && electron-builder --win --dir --publish never",
+    "verify": "node scripts/verify-parsers.mjs"
+  },
+  "dependencies": {
+    "@rhwp/core": "^0.9.3",
+    "cfb": "^1.2.2",
+    "docx-preview": "^0.4.1",
+    "jszip": "^3.10.2",
+    "marked": "^12.0.2",
+    "pdfjs-dist": "3.11.174",
+    "pptx-preview": "^1.0.7",
+    "word-extractor": "^1.0.4",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "26.6.10",
+    "electron-builder": "^24.13.3",
+    "vite": "^5.4.11"
+  },
+  "build": {
+    "appId": "com.chuoffice.app",
+    "productName": "CHU_Office",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/renderer/**/*",
+      "src/main/**/*",
+      "package.json",
+      "!node_modules/@rhwp/**/*",
+      "!node_modules/pdfjs-dist/**/*",
+      "!node_modules/echarts/**/*",
+      "!node_modules/zrender/**/*",
+      "!node_modules/pptx-preview/**/*",
+      "!node_modules/docx-preview/**/*",
+      "!node_modules/xlsx/**/*",
+      "!node_modules/codepage/**/*",
+      "!node_modules/marked/**/*",
+      "!node_modules/jszip/**/*"
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null,
+      "extendInfo": {
+        "LSMinimumSystemVersion": "10.13.0"
+      }
+    },
+    "dmg": {
+      "title": "CHU_Office ${version}",
+      "icon": "build/icon.png",
+      "window": {
+        "width": 540,
+        "height": 360
+      },
+      "contents": [
+        { "x": 150, "y": 175 },
+        { "x": 390, "y": 175, "type": "link", "path": "/Applications" }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false,
+      "target": ["dir"]
+    },
+    "fileAssociations": [
+      { "ext": "hwp", "name": "HWP Document", "role": "Viewer" },
+      { "ext": "hwpx", "name": "HWPX Document", "role": "Viewer" },
+      { "ext": "pdf", "name": "PDF Document", "role": "Viewer" },
+      { "ext": "pptx", "name": "PowerPoint Presentation", "role": "Viewer" },
+      { "ext": "ppt", "name": "PowerPoint 97-2003 Presentation", "role": "Viewer" },
+      { "ext": "docx", "name": "Word Document", "role": "Viewer" },
+      { "ext": "doc", "name": "Word 97-2003 Document", "role": "Viewer" },
+      { "ext": "xlsx", "name": "Excel Workbook", "role": "Viewer" },
+      { "ext": "xls", "name": "Excel 97-2003 Workbook", "role": "Viewer" },
+      { "ext": "csv", "name": "CSV File", "role": "Viewer" },
+      { "ext": "md", "name": "Markdown Document", "role": "Viewer" },
+      { "ext": "txt", "name": "Text Document", "role": "Viewer" }
+    ]
+  }
+}

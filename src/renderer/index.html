@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' data: blob:;" />
+  <title>CHU_Office</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Tab Bar -->
+    <header class="tabbar" id="tabbar">
+      <div class="brand-chip" title="CHU_Office">
+        <span class="brand-dot"></span>
+        <span class="brand-label">CHU_Office</span>
+      </div>
+      <div class="tabs-scroll" id="tabs-container" role="tablist"></div>
+      <button class="tab-add-btn" id="btn-open-tab" title="파일 열기 (Cmd+O)">+ 파일 열기</button>
+    </header>
+
+    <!-- Document Toolbar -->
+    <div class="toolbar" id="toolbar">
+      <div class="toolbar-group" id="zoom-group">
+        <button class="tool-btn icon-only" id="btn-zoom-out" title="축소 (Cmd+-)">−</button>
+        <button class="tool-btn zoom-label" id="btn-zoom-reset" title="실제 크기 (Cmd+0)">100%</button>
+        <button class="tool-btn icon-only" id="btn-zoom-in" title="확대 (Cmd+=)">+</button>
+      </div>
+
+      <div class="toolbar-divider" id="mode-divider" hidden></div>
+      <div class="toolbar-group segmented" id="mode-group" hidden></div>
+
+      <div class="toolbar-divider" id="extra-divider" hidden></div>
+      <div class="toolbar-group" id="extra-group" hidden></div>
+
+      <div class="toolbar-spacer"></div>
+
+      <span class="doc-status" id="doc-status"></span>
+
+      <div class="toolbar-group">
+        <button class="tool-btn primary-subtle" id="btn-copy-all" title="전체 텍스트 복사 (Cmd+Shift+C)" disabled>
+          전체 텍스트 복사
+        </button>
+        <button class="tool-btn" id="btn-find" title="문서 내 찾기 (Cmd+F)">
+          찾기
+        </button>
+        <button class="tool-btn" id="btn-check-update" title="업데이트 확인">
+          업데이트
+        </button>
+        <button class="tool-btn icon-only" id="btn-settings" title="설정 (Cmd+,)">
+          ⚙
+        </button>
+      </div>
+    </div>
+
+    <!-- Update Banner -->
+    <div class="update-banner" id="update-banner" hidden>
+      <div class="update-banner-main">
+        <span class="update-badge">새 버전</span>
+        <span id="update-banner-text"></span>
+        <button class="banner-link" id="btn-toggle-notes" hidden>변경사항 보기</button>
+        <div class="update-spacer"></div>
+        <div class="progress-wrap" id="update-progress-wrap" hidden>
+          <div class="progress-bar"><div class="progress-fill" id="update-progress-fill"></div></div>
+          <span class="progress-text" id="update-progress-text">0%</span>
+        </div>
+        <button class="banner-btn primary" id="btn-install-dmg">DMG로 설치</button>
+        <button class="banner-btn" id="btn-install-update">자동 교체(.zip)</button>
+        <button class="banner-btn" id="btn-open-release" hidden>웹에서 받기</button>
+        <button class="banner-close" id="btn-dismiss-update" title="닫기">×</button>
+      </div>
+      <pre class="update-notes" id="update-notes" hidden></pre>
+    </div>
+
+    <!-- Floating Find Bar -->
+    <div class="find-bar" id="find-bar" hidden>
+      <input type="text" id="find-input" placeholder="문서 내 검색..." autocomplete="off" />
+      <span class="find-count" id="find-count">0 / 0</span>
+      <button class="find-btn" id="btn-find-prev" title="이전 찾기 (Shift+Enter)">↑</button>
+      <button class="find-btn" id="btn-find-next" title="다음 찾기 (Enter)">↓</button>
+      <button class="find-btn" id="btn-find-close" title="닫기 (Esc)">×</button>
+    </div>
+
+    <!-- Main Content Viewport -->
+    <main class="workspace" id="workspace">
+      <section class="welcome-view" id="welcome-view">
+        <div class="welcome-card">
+          <div class="welcome-logo">CHU</div>
+          <h1>CHU_Office 통합 문서 뷰어</h1>
+          <p class="welcome-sub">
+            파일을 이 창으로 끌어다 놓거나 버튼을 눌러 바로 열어보세요.<br />
+            모든 문서는 인터넷 전송 없이 이 맥 안에서 안전하게 열리고 자유롭게 드래그·복사됩니다.
+          </p>
+          <button class="welcome-open-btn" id="btn-welcome-open">파일 열기 (Cmd+O)</button>
+          <div class="format-pills">
+            <span class="pill hwp">.hwp</span>
+            <span class="pill hwp">.hwpx</span>
+            <span class="pill pdf">.pdf</span>
+            <span class="pill ppt">.pptx</span>
+            <span class="pill ppt">.ppt</span>
+            <span class="pill doc">.docx</span>
+            <span class="pill doc">.doc</span>
+            <span class="pill xls">.xlsx</span>
+            <span class="pill xls">.xls</span>
+            <span class="pill xls">.csv</span>
+            <span class="pill txt">.md</span>
+            <span class="pill txt">.txt</span>
+          </div>
+          <p class="welcome-hint" id="welcome-meta"></p>
+        </div>
+      </section>
+
+      <div class="viewers-host" id="viewers-host" hidden></div>
+    </main>
+
+    <!-- Drop Overlay -->
+    <div class="drop-overlay" id="drop-overlay" hidden>
+      <div class="drop-overlay-box">
+        <div class="drop-icon">📄</div>
+        <div>여기에 문서를 놓아 새 탭으로 열기</div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div class="modal-backdrop" id="settings-modal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="settings-title">
+        <div class="modal-header">
+          <h2 id="settings-title">CHU_Office 설정</h2>
+          <button class="modal-close" id="btn-settings-close">×</button>
+        </div>
+        <div class="modal-body">
+          <label class="field-label" for="input-github-repo">GitHub 저장소 (인앱 업데이트용)</label>
+          <input
+            type="text"
+            id="input-github-repo"
+            class="field-input"
+            placeholder="예: username/CHU_Office"
+            autocomplete="off"
+          />
+          <p class="field-help">
+            GitHub Releases에 올라온 최신 <code>mac-x64.zip</code>을 자동으로 확인하고 교체 업데이트합니다.
+          </p>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="input-auto-update" />
+            <span>앱 시작 시 자동으로 업데이트 확인</span>
+          </label>
+
+          <div class="info-box" id="settings-info-box"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="tool-btn" id="btn-settings-test-update">지금 업데이트 확인</button>
+          <div class="modal-footer-spacer"></div>
+          <button class="tool-btn" id="btn-settings-cancel">취소</button>
+          <button class="banner-btn primary" id="btn-settings-save">저장</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast" hidden></div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
