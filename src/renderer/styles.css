@@ -821,6 +821,15 @@ html, body {
 
 .pptx-visual-wrap .pptx-preview-wrapper {
   margin: 0 auto;
+  background: transparent !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+.pptx-visual-wrap .pptx-preview-slide-wrapper {
+  box-shadow: var(--shadow-paper);
+  border-radius: 4px;
+  margin-bottom: 18px !important;
 }
 
 /* Spreadsheet Viewer */

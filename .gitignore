@@ -2,6 +2,8 @@ node_modules/
 dist/
 release/
 build/icon.png
+test-fixtures/
+mac-screenshots/
 .DS_Store
 *.log
 npm-debug.log*

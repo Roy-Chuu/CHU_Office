@@ -98,7 +98,11 @@ export async function renderPptx({ bytes, container, onStatus }) {
       mode: 'list'
     });
     await previewer.preview(copyBytes.slice().buffer);
-    const count = previewer.slideCount || extractedSlides.length;
+    const renderedSlides = slideMount.querySelectorAll('.pptx-preview-slide-wrapper').length;
+    if (renderedSlides === 0) {
+      throw new Error('슬라이드 시각 요소를 렌더링하지 못했습니다.');
+    }
+    const count = previewer.slideCount || renderedSlides || extractedSlides.length;
     onStatus?.(count > 0 ? `${count}슬라이드` : '로드 완료');
   } catch (err) {
     console.warn('pptx-preview failed, falling back to text mode:', err);

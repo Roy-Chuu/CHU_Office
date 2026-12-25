@@ -1,0 +1,53 @@
+name: Visual Test macOS x64
+
+on:
+  workflow_dispatch:
+
+jobs:
+  visual-test-mac-x64:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build icon and renderer bundle
+        run: npm run build
+
+      - name: Package CHU_Office.app for macOS x64
+        run: npx electron-builder --mac --dir --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Generate test document fixtures
+        run: node scripts/generate-test-fixtures.mjs "$PWD/test-fixtures"
+
+      - name: Run visual capture test inside packaged CHU_Office.app
+        run: |
+          mkdir -p "$PWD/mac-screenshots"
+          CHU_VISUAL_TEST_FIXTURES="$PWD/test-fixtures" \
+          CHU_VISUAL_TEST_DIR="$PWD/mac-screenshots" \
+          ./release/mac/CHU_Office.app/Contents/MacOS/CHU_Office
+
+      - name: Print capture report
+        if: always()
+        run: |
+          ls -lh "$PWD/mac-screenshots" || true
+          cat "$PWD/mac-screenshots/report.json" || true
+
+      - name: Upload Cloud Mac screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-visual-test-screenshots
+          path: mac-screenshots/
+          retention-days: 14

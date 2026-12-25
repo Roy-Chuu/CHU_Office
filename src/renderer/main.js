@@ -395,14 +395,15 @@ function closeFindBar() {
   api.stopFindInPage('clearSelection');
 }
 
-function triggerFind(forward = true, findNext = false) {
+function triggerFind(forward = true, isNewSearch = true) {
   const query = els.findInput.value;
   if (!query) {
     els.findCount.textContent = '0 / 0';
     api.stopFindInPage('clearSelection');
     return;
   }
-  api.findInPage(query, { forward, findNext });
+  // In Electron, findNext: true starts a new search session; false jumps to next/prev match.
+  api.findInPage(query, { forward, findNext: Boolean(isNewSearch) });
 }
 
 // Updater UI
@@ -557,17 +558,17 @@ els.btnDismissUpdate.addEventListener('click', () => {
   els.updateBanner.hidden = true;
 });
 
-els.findInput.addEventListener('input', () => triggerFind(true, false));
+els.findInput.addEventListener('input', () => triggerFind(true, true));
 els.findInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
-    triggerFind(!e.shiftKey, true);
+    triggerFind(!e.shiftKey, false);
   } else if (e.key === 'Escape') {
     closeFindBar();
   }
 });
-els.btnFindNext.addEventListener('click', () => triggerFind(true, true));
-els.btnFindPrev.addEventListener('click', () => triggerFind(false, true));
+els.btnFindNext.addEventListener('click', () => triggerFind(true, false));
+els.btnFindPrev.addEventListener('click', () => triggerFind(false, false));
 els.btnFindClose.addEventListener('click', closeFindBar);
 
 els.btnSettingsClose.addEventListener('click', closeSettingsModal);

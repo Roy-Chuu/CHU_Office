@@ -26,6 +26,8 @@ const {
   downloadAndInstallUpdate
 } = require('./updater');
 
+const { runVisualTest } = require('./visualTest');
+
 const SUPPORTED_EXTS = [
   'hwp', 'hwpx',
   'pdf',
@@ -39,6 +41,9 @@ let mainWindow = null;
 let rendererReady = false;
 const pendingFiles = [];
 const isSmokeTest = process.env.CHU_SMOKE_TEST === '1';
+const visualTestDir = process.env.CHU_VISUAL_TEST_DIR || '';
+const visualTestFixtures = process.env.CHU_VISUAL_TEST_FIXTURES || '';
+const isVisualTest = Boolean(visualTestDir && visualTestFixtures);
 
 function isSupportedFile(filePath) {
   if (!filePath || typeof filePath !== 'string') return false;
@@ -78,7 +83,7 @@ app.on('open-file', (event, filePath) => {
 });
 
 // Single-instance lock so opening additional files reuses the existing window
-const gotLock = isSmokeTest ? true : app.requestSingleInstanceLock();
+const gotLock = (isSmokeTest || isVisualTest) ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
@@ -351,7 +356,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      backgroundThrottling: !isVisualTest
     }
   });
 
@@ -417,7 +423,11 @@ function createWindow() {
     mainWindow.loadFile(indexPath);
   }
 
-  if (!isSmokeTest) {
+  if (isVisualTest) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      runVisualTest(mainWindow, visualTestDir, visualTestFixtures);
+    });
+  } else if (!isSmokeTest) {
     mainWindow.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
         const settings = loadSettings(app);
