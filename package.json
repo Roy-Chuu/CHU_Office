@@ -43,6 +43,7 @@
       "dist/renderer/**/*",
       "src/main/**/*",
       "package.json",
+      "!node_modules/canvas/**/*",
       "!node_modules/@rhwp/**/*",
       "!node_modules/pdfjs-dist/**/*",
       "!node_modules/echarts/**/*",
@@ -55,6 +56,7 @@
       "!node_modules/jszip/**/*"
     ],
     "asar": true,
+    "npmRebuild": false,
     "mac": {
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
