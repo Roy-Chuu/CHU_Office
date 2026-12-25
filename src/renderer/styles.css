@@ -712,6 +712,11 @@ html, body {
   margin: 0 auto;
 }
 
+.pdf-page.pdf-search-hit {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
 .pdf-page canvas {
   display: block;
 }

@@ -373,14 +373,24 @@ function setZoom(nextZoom) {
 async function copyAllText() {
   const tab = getActiveTab();
   if (!tab || !tab.handle) return;
-  const text = tab.handle.getAllText?.() || '';
-  if (!text.trim()) {
-    showToast('복사할 텍스트가 없습니다.');
-    return;
+  els.btnCopyAll.disabled = true;
+  try {
+    const text = (await tab.handle.getAllText?.()) || '';
+    if (!text.trim()) {
+      showToast('복사할 텍스트가 없습니다.');
+      return;
+    }
+    await api.writeClipboardText(text);
+    showToast(`전체 텍스트(${text.length.toLocaleString()}자)를 복사했습니다.`);
+  } catch (err) {
+    showToast(`복사 실패: ${err.message}`);
+  } finally {
+    const active = getActiveTab();
+    els.btnCopyAll.disabled = !active || !active.handle;
   }
-  await api.writeClipboardText(text);
-  showToast(`전체 텍스트(${text.length.toLocaleString()}자)를 복사했습니다.`);
 }
+
+let findReqSeq = 0;
 
 // Find bar
 function openFindBar() {
@@ -390,18 +400,39 @@ function openFindBar() {
 }
 
 function closeFindBar() {
+  findReqSeq++;
   els.findBar.hidden = true;
   els.findCount.textContent = '0 / 0';
+  getActiveTab()?.handle?.clearSearch?.();
   api.stopFindInPage('clearSelection');
 }
 
 function triggerFind(forward = true, isNewSearch = true) {
   const query = els.findInput.value;
   if (!query) {
+    findReqSeq++;
     els.findCount.textContent = '0 / 0';
+    getActiveTab()?.handle?.clearSearch?.();
     api.stopFindInPage('clearSelection');
     return;
   }
+
+  const tab = getActiveTab();
+  if (tab && typeof tab.handle?.search === 'function') {
+    const seq = ++findReqSeq;
+    Promise.resolve(tab.handle.search(query, { forward, isNewSearch }))
+      .then((res) => {
+        if (seq !== findReqSeq || !res) return;
+        const total = res.matches || 0;
+        const active = res.activeMatchOrdinal || 0;
+        els.findCount.textContent = total > 0 ? `${active} / ${total}` : '0 / 0';
+      })
+      .catch((err) => {
+        console.warn('Viewer search failed:', err);
+      });
+    return;
+  }
+
   // In Electron, findNext: true starts a new search session; false jumps to next/prev match.
   api.findInPage(query, { forward, findNext: Boolean(isNewSearch) });
 }

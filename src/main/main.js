@@ -26,7 +26,7 @@ const {
   downloadAndInstallUpdate
 } = require('./updater');
 
-const { runVisualTest } = require('./visualTest');
+const { runVisualTest, runManifestVisualTest } = require('./visualTest');
 
 const SUPPORTED_EXTS = [
   'hwp', 'hwpx',
@@ -43,7 +43,8 @@ const pendingFiles = [];
 const isSmokeTest = process.env.CHU_SMOKE_TEST === '1';
 const visualTestDir = process.env.CHU_VISUAL_TEST_DIR || '';
 const visualTestFixtures = process.env.CHU_VISUAL_TEST_FIXTURES || '';
-const isVisualTest = Boolean(visualTestDir && visualTestFixtures);
+const visualTestManifest = process.env.CHU_VISUAL_TEST_MANIFEST || '';
+const isVisualTest = Boolean(visualTestDir && (visualTestFixtures || visualTestManifest));
 
 function isSupportedFile(filePath) {
   if (!filePath || typeof filePath !== 'string') return false;
@@ -425,7 +426,11 @@ function createWindow() {
 
   if (isVisualTest) {
     mainWindow.webContents.once('did-finish-load', () => {
-      runVisualTest(mainWindow, visualTestDir, visualTestFixtures);
+      if (visualTestManifest) {
+        runManifestVisualTest(mainWindow, visualTestDir, visualTestManifest);
+      } else {
+        runVisualTest(mainWindow, visualTestDir, visualTestFixtures);
+      }
     });
   } else if (!isSmokeTest) {
     mainWindow.webContents.once('did-finish-load', () => {

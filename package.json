@@ -1,6 +1,6 @@
 {
   "name": "chu-office",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "macOS 10.13.6 High Sierra compatible integrated document viewer (HWP/HWPX/PDF/PPTX/PPT/DOCX/DOC/XLSX/XLS/CSV/MD/TXT)",
   "main": "src/main/main.js",
   "license": "MIT",

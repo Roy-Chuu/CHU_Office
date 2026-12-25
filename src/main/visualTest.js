@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { app } = require('electron');
+const { app, clipboard } = require('electron');
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -220,4 +220,347 @@ async function runVisualTest(mainWindow, outDir, fixturesDir) {
   }
 }
 
-module.exports = { runVisualTest };
+function getMemoryMetricsMB() {
+  const metrics = app.getAppMetrics();
+  let totalKB = 0;
+  let rendererKB = 0;
+  let gpuKB = 0;
+  for (const m of metrics) {
+    const ws = m.memory?.workingSetSize || 0;
+    totalKB += ws;
+    if (m.type === 'Tab') rendererKB += ws;
+    if (m.type === 'GPU') gpuKB += ws;
+  }
+  return {
+    totalWorkingSetMB: Math.round((totalKB / 1024) * 10) / 10,
+    rendererWorkingSetMB: Math.round((rendererKB / 1024) * 10) / 10,
+    gpuWorkingSetMB: Math.round((gpuKB / 1024) * 10) / 10
+  };
+}
+
+async function runManifestVisualTest(mainWindow, outDir, manifestPath) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const wc = mainWindow.webContents;
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+
+  const report = {
+    platform: process.platform,
+    arch: process.arch,
+    electronVersion: process.versions.electron,
+    chromiumVersion: process.versions.chrome,
+    appVersion: app.getVersion(),
+    timestamp: new Date().toISOString(),
+    baselineMemoryMB: getMemoryMetricsMB(),
+    items: [],
+    scenes: [],
+    errors: []
+  };
+
+  let currentItemErrors = null;
+
+  const watchdog = setTimeout(() => {
+    report.errors.push('watchdog_timeout_300s');
+    try {
+      fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2), 'utf8');
+    } catch (_e) {}
+    app.exit(1);
+  }, 300000);
+
+  wc.on('console-message', (_event, level, message) => {
+    if (level >= 3) {
+      const entry = `console.error: ${message}`;
+      report.errors.push(entry);
+      if (currentItemErrors) currentItemErrors.push(entry);
+    }
+  });
+  wc.on('render-process-gone', (_event, details) => {
+    const entry = `render-process-gone: ${details.reason}`;
+    report.errors.push(entry);
+    if (currentItemErrors) currentItemErrors.push(entry);
+  });
+
+  try {
+    await waitForCondition(
+      wc,
+      "document.getElementById('welcome-meta')?.textContent?.includes('CHU') || document.getElementById('welcome-meta')?.textContent?.length > 0",
+      15000,
+      'welcome-meta'
+    );
+
+    for (const item of manifest) {
+      const itemErrors = [];
+      currentItemErrors = itemErrors;
+      const timeoutMs = item.timeoutMs || 120000;
+      const readySel = JSON.stringify(item.readySelector || '.paper-card, .md-body, .text-mode-card');
+      const fileSizeBytes = fs.existsSync(item.path) ? fs.statSync(item.path).size : 0;
+
+      console.log(`[visual-test] Opening ${item.id}: ${item.displayName} (${Math.round(fileSizeBytes / 1024)} KB)`);
+      const prevPaneCount = await wc.executeJavaScript("document.querySelectorAll('.viewer-pane').length");
+      clipboard.writeText('');
+      const t0 = Date.now();
+      wc.send('file:open-external', item.path);
+
+      // Wait until the new tab pane is mounted and active
+      await waitForCondition(
+        wc,
+        `document.querySelectorAll('.viewer-pane').length > ${prevPaneCount}`,
+        15000,
+        `${item.id}:new-pane`
+      );
+
+      // Wait for first visual content OR viewer error
+      const firstContentOk = await waitForCondition(
+        wc,
+        `(() => {
+          const pane = document.querySelector('.viewer-pane:not(.hidden)');
+          if (!pane) return false;
+          if (pane.querySelector('.viewer-error')) return true;
+          return Boolean(pane.querySelector(${readySel}));
+        })()`,
+        timeoutMs,
+        `${item.id}:first-content`
+      );
+      const firstContentMs = Date.now() - t0;
+
+      // Wait for viewer finished (no .viewer-loading AND btn-copy-all enabled OR error shown)
+      const remainingMs = Math.max(5000, timeoutMs - firstContentMs);
+      const readyOk = await waitForCondition(
+        wc,
+        `(() => {
+          const pane = document.querySelector('.viewer-pane:not(.hidden)');
+          if (!pane) return false;
+          if (pane.querySelector('.viewer-error')) return true;
+          if (pane.querySelector('.viewer-loading')) return false;
+          const btn = document.getElementById('btn-copy-all');
+          return Boolean(btn && !btn.disabled);
+        })()`,
+        remainingMs,
+        `${item.id}:ready`
+      );
+      const readyMs = Date.now() - t0;
+
+      // Capture primary screenshot
+      await capture(wc, outDir, `${item.id}.png`, report, {
+        label: `${item.displayName} (기본 보기)`,
+        settleMs: item.settleMs || 1000,
+        status: readyOk ? 'ok' : 'timeout'
+      });
+
+      // Collect DOM metrics + drag-selection check
+      const metrics = await wc.executeJavaScript(`(() => {
+        const pane = document.querySelector('.viewer-pane:not(.hidden)');
+        if (!pane) return { missingPane: true };
+        const errEl = pane.querySelector('.viewer-error');
+        const noticeEl = pane.querySelector('.viewer-notice');
+        const statusText = document.getElementById('doc-status')?.textContent?.trim() || '';
+        const viewModes = Array.from(document.querySelectorAll('#mode-group .seg-btn')).map((b) => b.textContent.trim());
+        const hwpSvgCount = pane.querySelectorAll('.hwp-page svg').length;
+        const pdfCanvasCount = pane.querySelectorAll('.pdf-page canvas').length;
+        const pptxSlideCount = pane.querySelectorAll('.pptx-preview-slide-wrapper').length;
+        const textCardCount = pane.querySelectorAll('.text-mode-card').length;
+        const mdBodyCount = pane.querySelectorAll('.md-body').length;
+        const textLayerSpanCount = pane.querySelectorAll('.textLayer span').length;
+        const imageCount = pane.querySelectorAll('img').length;
+        const brokenImageCount = Array.from(pane.querySelectorAll('img')).filter((img) => img.complete && img.naturalWidth === 0).length;
+
+        let selectionWorks = false;
+        let selectionSample = '';
+        try {
+          const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+              const txt = (node.nodeValue || '').trim();
+              if (!txt) return NodeFilter.FILTER_REJECT;
+              const parent = node.parentElement;
+              if (!parent) return NodeFilter.FILTER_REJECT;
+              if (parent.closest('.paper-page-num, .viewer-notice, .viewer-error, .viewer-loading')) {
+                return NodeFilter.FILTER_REJECT;
+              }
+              return NodeFilter.FILTER_ACCEPT;
+            }
+          });
+          const firstText = walker.nextNode();
+          if (firstText) {
+            const range = document.createRange();
+            const len = Math.min(firstText.nodeValue.length, 60);
+            range.setStart(firstText, 0);
+            range.setEnd(firstText, len);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            const picked = sel.toString().replace(/\\s+/g, ' ').trim();
+            sel.removeAllRanges();
+            if (picked.length > 0) {
+              selectionWorks = true;
+              selectionSample = picked.slice(0, 40);
+            }
+          }
+        } catch (_e) {}
+
+        return {
+          hasError: Boolean(errEl),
+          errorText: errEl ? (errEl.textContent || '').trim().slice(0, 400) : '',
+          hasNotice: Boolean(noticeEl),
+          noticeText: noticeEl ? (noticeEl.textContent || '').trim() : '',
+          statusText,
+          viewModes,
+          hwpSvgCount,
+          pdfCanvasCount,
+          pptxSlideCount,
+          textCardCount,
+          mdBodyCount,
+          pageOrSlideCount: hwpSvgCount || pdfCanvasCount || pptxSlideCount || textCardCount || mdBodyCount || 0,
+          textLayerSpanCount,
+          imageCount,
+          brokenImageCount,
+          scrollHeight: pane.scrollHeight,
+          clientHeight: pane.clientHeight,
+          scrollWidth: pane.scrollWidth,
+          clientWidth: pane.clientWidth,
+          selectionWorks,
+          selectionSample
+        };
+      })()`);
+
+      // Copy-All-Text check
+      let copyAllChars = 0;
+      let copyAllLines = 0;
+      let copyAllSample = '';
+      const copyEnabled = await wc.executeJavaScript(`(() => {
+        const btn = document.getElementById('btn-copy-all');
+        if (btn && !btn.disabled) {
+          btn.click();
+          return true;
+        }
+        return false;
+      })()`);
+      if (copyEnabled) {
+        await waitForCondition(
+          wc,
+          "Boolean(!document.getElementById('btn-copy-all')?.disabled)",
+          25000,
+          `${item.id}:copy-all`
+        );
+        await sleep(150);
+        const copied = clipboard.readText() || '';
+        copyAllChars = copied.length;
+        copyAllLines = copied ? copied.split(/\r?\n/).length : 0;
+        copyAllSample = copied.replace(/\s+/g, ' ').trim().slice(0, 100);
+      }
+
+      // Optional scroll capture
+      if (item.scrollCapturePx > 0 && !metrics.hasError) {
+        const actualScrollTop = await wc.executeJavaScript(`(() => {
+          const pane = document.querySelector('.viewer-pane:not(.hidden)');
+          if (!pane) return 0;
+          const maxScroll = Math.max(0, pane.scrollHeight - pane.clientHeight);
+          const target = Math.min(${Number(item.scrollCapturePx)}, maxScroll);
+          pane.scrollTop = target;
+          return pane.scrollTop;
+        })()`);
+        if (actualScrollTop > 0) {
+          await capture(wc, outDir, `${item.id}-scroll.png`, report, {
+            label: `${item.displayName} (스크롤 위치 ${Math.round(actualScrollTop)}px)`,
+            settleMs: 600
+          });
+          await wc.executeJavaScript(`(() => {
+            const pane = document.querySelector('.viewer-pane:not(.hidden)');
+            if (pane) pane.scrollTop = 0;
+          })()`);
+        }
+      }
+
+      // Optional secondary view mode capture
+      let mode2Captured = false;
+      if (item.captureTextMode && !metrics.hasError) {
+        const clicked = await wc.executeJavaScript(`(() => {
+          const btns = Array.from(document.querySelectorAll('#mode-group .seg-btn'));
+          const target = btns.find((b) => b.textContent.trim().includes(${JSON.stringify(item.captureTextMode)}));
+          if (target) { target.click(); return true; }
+          return false;
+        })()`);
+        if (clicked) {
+          mode2Captured = true;
+          await capture(wc, outDir, `${item.id}-mode2.png`, report, {
+            label: `${item.displayName} (${item.captureTextMode})`,
+            settleMs: 600
+          });
+          await wc.executeJavaScript(`(() => {
+            const first = document.querySelector('#mode-group .seg-btn');
+            if (first) first.click();
+          })()`);
+          await sleep(150);
+        }
+      }
+
+      // Optional Find (Cmd+F) check
+      let findResult = null;
+      if (item.findQuery && !metrics.hasError) {
+        wc.send('menu:action', 'find');
+        await sleep(300);
+        await wc.executeJavaScript(`(() => {
+          const input = document.getElementById('find-input');
+          if (input) {
+            input.value = ${JSON.stringify(item.findQuery)};
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        })()`);
+        await waitForCondition(
+          wc,
+          "(() => { const t = document.getElementById('find-count')?.textContent?.trim() || ''; return Boolean(t && t !== '0 / 0'); })()",
+          5000,
+          `${item.id}:find-count`
+        );
+        await sleep(200);
+        findResult = await wc.executeJavaScript(
+          `document.getElementById('find-count')?.textContent?.trim() || ''`
+        );
+        await wc.executeJavaScript(`(() => {
+          const closeFind = document.getElementById('btn-find-close');
+          if (closeFind) closeFind.click();
+        })()`);
+        await sleep(150);
+      }
+
+      const memoryMB = getMemoryMetricsMB();
+      const itemSummary = {
+        id: item.id,
+        displayName: item.displayName,
+        fileSizeBytes,
+        fileSizeKB: Math.round((fileSizeBytes / 1024) * 10) / 10,
+        firstContentOk,
+        firstContentMs,
+        readyOk,
+        readyTimedOut: !readyOk,
+        readyMs,
+        ...metrics,
+        copyAllChars,
+        copyAllLines,
+        copyAllSample,
+        mode2Captured,
+        findQuery: item.findQuery || null,
+        findResult,
+        memoryMB,
+        errors: itemErrors
+      };
+      report.items.push(itemSummary);
+      currentItemErrors = null;
+      console.log(
+        `[visual-test] Item ${item.id} done: ready=${readyOk} firstMs=${firstContentMs} readyMs=${readyMs} count=${metrics.pageOrSlideCount} copyChars=${copyAllChars} memMB=${memoryMB.totalWorkingSetMB} errors=${itemErrors.length}`
+      );
+    }
+
+    report.finalMemoryMB = getMemoryMetricsMB();
+    fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2), 'utf8');
+    console.log(`MANIFEST_VISUAL_TEST_DONE items=${report.items.length} scenes=${report.scenes.length} errors=${report.errors.length}`);
+    clearTimeout(watchdog);
+    app.exit(0);
+  } catch (err) {
+    report.errors.push(`fatal: ${err && (err.stack || err.message || String(err))}`);
+    fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2), 'utf8');
+    console.error('MANIFEST_VISUAL_TEST_FAILED:', err);
+    clearTimeout(watchdog);
+    app.exit(1);
+  }
+}
+
+module.exports = { runVisualTest, runManifestVisualTest };
