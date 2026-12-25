@@ -38,7 +38,7 @@ macOS 10.13.6 (High Sierra, Intel x64) 환경에서도 가볍고 안정적으로
 2. `package.json`의 `"chuOffice": { "githubRepo": "내아이디/CHU_Office" }` 항목을 수정하거나, 앱 실행 후 **우측 상단 톱니바퀴(설정)** 에서 `내아이디/CHU_Office`를 입력하고 저장합니다.
 
 ### 2. macOS Intel(`x64`) 자동 빌드 및 배포
-Windows에서 작업하더라도 버전 태그만 푸시하면 GitHub Actions(`macos-14`)가 Intel Mac용 `.dmg`와 `.zip`을 자동으로 빌드하여 GitHub Releases에 올립니다.
+Windows에서 작업하더라도 버전 태그만 푸시하면 GitHub Actions(`macos-15`)가 Intel Mac용 `.dmg`와 `.zip`을 자동으로 빌드하여 GitHub Releases에 올립니다.
 
 ```bash
 git tag v1.0.0
