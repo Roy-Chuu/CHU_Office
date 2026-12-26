@@ -114,7 +114,9 @@ export function renderPro6xConverter({ container, api, onToast, onStatus }) {
     btn.title = p.desc;
     btn.addEventListener('click', () => {
       opts.fitMode = p.id;
-      opts.scaleMul = 1.0;
+      if (p.id === 'bottom-pip' || p.id === 'slide') {
+        opts.scaleMul = 1.0;
+      }
       opts.offsetX = 0;
       opts.offsetY = 0;
       syncTransformInputs();
@@ -408,6 +410,7 @@ export function renderPro6xConverter({ container, api, onToast, onStatus }) {
   }
 
   let currentRect = null;
+  let currentAnchor = 'bottom';
 
   function renderStage(fastPreview = false) {
     if (destroyed) return;
@@ -434,9 +437,10 @@ export function renderPro6xConverter({ container, api, onToast, onStatus }) {
 
     const includedDatas = song.slides.filter((s) => s.included).map((s) => s.data);
     const scaleCap = computeSongScaleCap(includedDatas.length > 0 ? includedDatas : song.slides.map((s) => s.data), opts);
-    const { canvas, rect } = renderSlideCanvas(slide.data, opts, scaleCap, { fastPreview });
+    const { canvas, rect, anchor } = renderSlideCanvas(slide.data, opts, scaleCap, { fastPreview });
     ctx.drawImage(canvas, 0, 0, stageCanvas.width, stageCanvas.height);
     currentRect = rect;
+    currentAnchor = anchor || 'center';
     updateDragBoxFromRect(rect);
 
     if (fastPreview) {
@@ -579,29 +583,40 @@ export function renderPro6xConverter({ container, api, onToast, onStatus }) {
   let startOffsetX = 0;
   let startOffsetY = 0;
   let startScaleMul = 1;
-  let startBoxW = 1;
-  let startBoxH = 1;
-  let resizeDir = '';
+  let startMouseX1080 = 0;
+  let startMouseY1080 = 0;
+  let startAnchorX1080 = CANVAS_W / 2;
+  let startAnchorY1080 = CANVAS_H / 2;
 
-  function beginStagePointer(e, mode, dir = '') {
+  function beginStagePointer(e, mode) {
     if (e.button !== 0 || !currentRect || currentRect.w <= 0) return;
     e.preventDefault();
     e.stopPropagation();
     dragMode = mode;
-    resizeDir = dir;
     dragStartClientX = e.clientX;
     dragStartClientY = e.clientY;
     startOffsetX = opts.offsetX;
     startOffsetY = opts.offsetY;
     startScaleMul = opts.scaleMul;
-    startBoxW = currentRect.w;
-    startBoxH = currentRect.h;
+
+    const vr = stageViewport.getBoundingClientRect();
+    if (vr.width > 0 && vr.height > 0) {
+      startMouseX1080 = ((e.clientX - vr.left) / vr.width) * CANVAS_W;
+      startMouseY1080 = ((e.clientY - vr.top) / vr.height) * CANVAS_H;
+    }
+    startAnchorX1080 = currentRect.x + currentRect.w / 2;
+    startAnchorY1080 =
+      currentAnchor === 'bottom'
+        ? currentRect.y + currentRect.h
+        : currentAnchor === 'top'
+          ? currentRect.y
+          : currentRect.y + currentRect.h / 2;
   }
 
   dragBox.addEventListener('mousedown', (e) => {
     const handle = e.target.closest('.pro6x-handle');
     if (handle) {
-      beginStagePointer(e, 'resize', handle.dataset.dir || 'se');
+      beginStagePointer(e, 'resize');
     } else {
       beginStagePointer(e, 'move');
     }
@@ -626,17 +641,11 @@ export function renderPro6xConverter({ container, api, onToast, onStatus }) {
       opts.offsetX = clamp(nextX, -1200, 1200);
       opts.offsetY = clamp(Math.round(startOffsetY + dy1080), -900, 900);
     } else if (dragMode === 'resize') {
-      const signX = resizeDir.includes('w') ? -1 : 1;
-      const signY = resizeDir.includes('n') ? -1 : 1;
-      const deltaW = dx1080 * signX;
-      const deltaH = dy1080 * signY;
-      const baseDiag = Math.max(1, Math.hypot(startBoxW, startBoxH));
-      const nextDiag = Math.max(20, Math.hypot(startBoxW + deltaW, startBoxH + deltaH));
-      const ratio = (startBoxW + deltaW < 20 || startBoxH + deltaH < 20)
-        ? 0.25
-        : (deltaW / startBoxW + deltaH / startBoxH) / 2 + 1;
-      const blended = Number.isFinite(ratio) ? ratio : nextDiag / baseDiag;
-      opts.scaleMul = clamp(Math.round(startScaleMul * blended * 100) / 100, 0.3, 1.8);
+      const curMouseX1080 = ((e.clientX - vr.left) / vr.width) * CANVAS_W;
+      const curMouseY1080 = ((e.clientY - vr.top) / vr.height) * CANVAS_H;
+      const d0 = Math.max(20, Math.hypot(startMouseX1080 - startAnchorX1080, startMouseY1080 - startAnchorY1080));
+      const d1 = Math.max(10, Math.hypot(curMouseX1080 - startAnchorX1080, curMouseY1080 - startAnchorY1080));
+      opts.scaleMul = clamp(Math.round(startScaleMul * (d1 / d0) * 100) / 100, 0.3, 1.8);
     }
 
     syncTransformInputs();
@@ -978,7 +987,8 @@ export function renderPro6xConverter({ container, api, onToast, onStatus }) {
       return {
         songCount: songs.length,
         opts: { ...opts },
-        activeRect: currentRect
+        activeRect: currentRect,
+        activeAnchor: currentAnchor
       };
     },
     destroy() {

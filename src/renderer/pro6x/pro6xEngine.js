@@ -1253,8 +1253,10 @@ export function computeLayoutRect(slideData, opts, scaleCapByWidth) {
   const ih = Math.max(1, tc.height);
   const margin = 50;
   const edgeMargin = Math.max(0, opts.bottomMargin ?? 35);
+  const biasedMaxH = Math.max(240, Math.round((CANVAS_H - edgeMargin) * 0.68));
 
   let base;
+  let anchor = 'center';
   if (opts.fitMode === 'slide') {
     base = {
       x: slideData.origBox.x,
@@ -1262,21 +1264,25 @@ export function computeLayoutRect(slideData, opts, scaleCapByWidth) {
       w: Math.max(1, slideData.origBox.w),
       h: Math.max(1, slideData.origBox.h)
     };
+    anchor = 'center';
   } else if (opts.fitMode === 'contain') {
     const s = Math.min((CANVAS_W - 2 * margin) / iw, (CANVAS_H - 2 * margin) / ih);
     const w = Math.max(1, iw * s);
     const h = Math.max(1, ih * s);
     base = { x: (CANVAS_W - w) / 2, y: (CANVAS_H - h) / 2, w, h };
+    anchor = 'center';
   } else if (opts.fitMode === 'top') {
-    const s = Math.min((CANVAS_W - 2 * margin) / iw, (CANVAS_H - edgeMargin) / ih);
+    const s = Math.min((CANVAS_W - 2 * margin) / iw, biasedMaxH / ih);
     const w = Math.max(1, iw * s);
     const h = Math.max(1, ih * s);
     base = { x: (CANVAS_W - w) / 2, y: edgeMargin, w, h };
+    anchor = 'top';
   } else if (opts.fitMode === 'bottom') {
-    const s = Math.min((CANVAS_W - 2 * margin) / iw, (CANVAS_H - edgeMargin) / ih);
+    const s = Math.min((CANVAS_W - 2 * margin) / iw, biasedMaxH / ih);
     const w = Math.max(1, iw * s);
     const h = Math.max(1, ih * s);
     base = { x: (CANVAS_W - w) / 2, y: CANVAS_H - edgeMargin - h, w, h };
+    anchor = 'bottom';
   } else {
     // bottom-pip (default)
     let s = computeBottomPipScale(tc, opts);
@@ -1286,18 +1292,33 @@ export function computeLayoutRect(slideData, opts, scaleCapByWidth) {
     const w = Math.max(1, iw * s);
     const h = Math.max(1, ih * s);
     base = { x: (CANVAS_W - w) / 2, y: CANVAS_H - edgeMargin - h, w, h };
+    anchor = 'bottom';
   }
 
   const mul = Math.max(0.25, Math.min(2.5, opts.scaleMul ?? 1));
   const finalW = Math.max(20, Math.round(base.w * mul));
   const finalH = Math.max(20, Math.round(base.h * mul));
-  const cx = base.x + base.w / 2 + (opts.offsetX || 0);
-  const cy = base.y + base.h / 2 + (opts.offsetY || 0);
+  const ox = opts.offsetX || 0;
+  const oy = opts.offsetY || 0;
+  const cx = (opts.fitMode === 'slide' ? base.x + base.w / 2 : CANVAS_W / 2) + ox;
+  const finalX = Math.round(cx - finalW / 2);
+
+  let finalY;
+  if (anchor === 'bottom') {
+    finalY = Math.round(CANVAS_H - edgeMargin - finalH + oy);
+  } else if (anchor === 'top') {
+    finalY = Math.round(edgeMargin + oy);
+  } else {
+    const cy = (opts.fitMode === 'slide' ? base.y + base.h / 2 : CANVAS_H / 2) + oy;
+    finalY = Math.round(cy - finalH / 2);
+  }
+
   return {
     base,
+    anchor,
     final: {
-      x: Math.round(cx - finalW / 2),
-      y: Math.round(cy - finalH / 2),
+      x: finalX,
+      y: finalY,
       w: finalW,
       h: finalH
     }
@@ -1483,10 +1504,10 @@ export function renderSlideCanvas(slideData, opts, scaleCapByWidth, { fastPrevie
 
   const out = createCanvas(outW, outH);
   if (slideData.empty) {
-    return { canvas: out, rect: { x: 0, y: 0, w: 0, h: 0 } };
+    return { canvas: out, rect: { x: 0, y: 0, w: 0, h: 0 }, anchor: 'center' };
   }
 
-  const { final } = computeLayoutRect(slideData, opts, scaleCapByWidth);
+  const { final, anchor } = computeLayoutRect(slideData, opts, scaleCapByWidth);
   const ctx = out.getContext('2d');
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = fastPreview ? 'medium' : 'high';
@@ -1504,7 +1525,7 @@ export function renderSlideCanvas(slideData, opts, scaleCapByWidth, { fastPrevie
       ? applySoftCloudBackingToCanvas(out, opts)
       : out;
 
-  return { canvas: finalCanvas, rect: final };
+  return { canvas: finalCanvas, rect: final, anchor };
 }
 
 export async function canvasToPngBytes(canvas) {

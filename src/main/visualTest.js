@@ -724,36 +724,97 @@ async function runPro6xVisualTest(mainWindow, outDir, fixturesDir) {
       settleMs: 400
     });
 
-    // Switch to top preset + blur 45%
+    // 2. Click bottom preset (하단 치우침) -> record 100%, then scale to 65% -> verify bottom edge stays locked at 1045!
+    await wc.executeJavaScript("document.querySelector('button[data-preset=\"bottom\"]').click()");
+    await settleFrames(wc, 350);
+    report.states.bottom100 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+
     await wc.executeJavaScript(`(() => {
-      const btn = document.querySelector('button[data-preset="top"]');
-      if (btn) btn.click();
-      const blur = document.getElementById('pro6x-blur-range');
-      if (blur) {
-        blur.value = '45';
-        blur.dispatchEvent(new Event('input', { bubbles: true }));
-        blur.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      const scale = document.getElementById('pro6x-scale-range');
+      scale.value = '65';
+      scale.dispatchEvent(new Event('input', { bubbles: true }));
+      scale.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
-    await settleFrames(wc, 500);
-    report.states.topBlur45 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
-    await capture(wc, outDir, '02-pro6x-top-blur45.png', report, {
-      label: 'Pro6x 상단 치우침 + 블러 45%',
+    await settleFrames(wc, 450);
+    report.states.bottom65 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+    await capture(wc, outDir, '02-pro6x-bottom-scale65.png', report, {
+      label: 'Pro6x 하단 치우침 + 65% 축소 (하단 고정 유지)',
       settleMs: 400
     });
 
-    // Switch to slide preset + scale 120% + real mouse drag (+80, -40)
-    await wc.executeJavaScript(`(() => {
-      const btn = document.querySelector('button[data-preset="slide"]');
-      if (btn) btn.click();
-      const scale = document.getElementById('pro6x-scale-range');
-      if (scale) {
-        scale.value = '120';
-        scale.dispatchEvent(new Event('input', { bubbles: true }));
-        scale.dispatchEvent(new Event('change', { bubbles: true }));
+    // Test real corner-handle (.pro6x-handle-ne) drag while in bottom mode -> bottom edge must stay locked at 1045!
+    const handleCenter = await wc.executeJavaScript(`(() => {
+      const el = document.querySelector('.pro6x-handle-ne');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+    if (handleCenter) {
+      const hx = handleCenter.x;
+      const hy = handleCenter.y;
+      const hEx = hx + 40;
+      const hEy = hy - 35;
+      wc.sendInputEvent({ type: 'mouseMove', x: hx, y: hy });
+      await sleep(80);
+      wc.sendInputEvent({ type: 'mouseDown', x: hx, y: hy, button: 'left', clickCount: 1 });
+      for (let i = 1; i <= 8; i++) {
+        wc.sendInputEvent({
+          type: 'mouseMove',
+          x: Math.round(hx + ((hEx - hx) * i) / 8),
+          y: Math.round(hy + ((hEy - hy) * i) / 8),
+          button: 'left'
+        });
+        await sleep(25);
       }
+      wc.sendInputEvent({ type: 'mouseUp', x: hEx, y: hEy, button: 'left', clickCount: 1 });
+      await settleFrames(wc, 400);
+      report.states.cornerResizeBottom = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+    } else {
+      report.errors.push('missing_handle_ne');
+    }
+
+    // 3. Re-set scale to 65% in bottom, then click top preset -> MUST preserve scaleMul=0.65 AND glue to y=35!
+    await wc.executeJavaScript(`(() => {
+      const scale = document.getElementById('pro6x-scale-range');
+      scale.value = '65';
+      scale.dispatchEvent(new Event('input', { bubbles: true }));
+      scale.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('button[data-preset="top"]').click();
     })()`);
     await settleFrames(wc, 450);
+    report.states.top65 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+    await capture(wc, outDir, '03-pro6x-top-scale65.png', report, {
+      label: 'Pro6x 상단 치우침 + 65% 배율 유지 (상단 고정)',
+      settleMs: 400
+    });
+
+    // Scale to 130% while in top -> MUST stay glued to y=35!
+    await wc.executeJavaScript(`(() => {
+      const scale = document.getElementById('pro6x-scale-range');
+      scale.value = '130';
+      scale.dispatchEvent(new Event('input', { bubbles: true }));
+      scale.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await settleFrames(wc, 400);
+    report.states.top130 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+
+    // 4. Click contain -> MUST preserve scaleMul=1.3 AND remain centered vertically (y + h/2 ~= 540)
+    await wc.executeJavaScript("document.querySelector('button[data-preset=\"contain\"]').click()");
+    await settleFrames(wc, 400);
+    report.states.contain130 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+
+    // Click slide -> resets scaleMul to 1.0, then scale to 115% and real mouse drag (+60, -30)
+    await wc.executeJavaScript("document.querySelector('button[data-preset=\"slide\"]').click()");
+    await settleFrames(wc, 350);
+    report.states.slide100 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+
+    await wc.executeJavaScript(`(() => {
+      const scale = document.getElementById('pro6x-scale-range');
+      scale.value = '115';
+      scale.dispatchEvent(new Event('input', { bubbles: true }));
+      scale.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await settleFrames(wc, 400);
 
     const boxCenter = await wc.executeJavaScript(`(() => {
       const el = document.querySelector('.pro6x-drag-box');
@@ -765,8 +826,8 @@ async function runPro6xVisualTest(mainWindow, outDir, fixturesDir) {
     if (boxCenter) {
       const sx = boxCenter.x;
       const sy = boxCenter.y;
-      const ex = sx + 80;
-      const ey = sy - 40;
+      const ex = sx + 60;
+      const ey = sy - 30;
       wc.sendInputEvent({ type: 'mouseMove', x: sx, y: sy });
       await sleep(80);
       wc.sendInputEvent({ type: 'mouseDown', x: sx, y: sy, button: 'left', clickCount: 1 });
@@ -785,8 +846,8 @@ async function runPro6xVisualTest(mainWindow, outDir, fixturesDir) {
     await settleFrames(wc, 500);
     report.states.customDrag = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
     report.stateSummary = report.states.customDrag;
-    await capture(wc, outDir, '03-pro6x-custom-drag.png', report, {
-      label: 'Pro6x 원래 PPT 그대로 + 120% 확대 + 드래그 이동',
+    await capture(wc, outDir, '04-pro6x-contain-and-slide.png', report, {
+      label: 'Pro6x 원래 PPT 그대로 + 115% 확대 + 드래그 이동',
       settleMs: 400
     });
 
