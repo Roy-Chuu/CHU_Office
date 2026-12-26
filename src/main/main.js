@@ -26,7 +26,7 @@ const {
   downloadAndInstallUpdate
 } = require('./updater');
 
-const { runVisualTest, runManifestVisualTest } = require('./visualTest');
+const { runVisualTest, runManifestVisualTest, runPro6xVisualTest } = require('./visualTest');
 const { getDefaultAppStatus, setDefaultApps } = require('./defaultApps');
 
 const SUPPORTED_EXTS = [
@@ -45,7 +45,12 @@ const isSmokeTest = process.env.CHU_SMOKE_TEST === '1';
 const visualTestDir = process.env.CHU_VISUAL_TEST_DIR || '';
 const visualTestFixtures = process.env.CHU_VISUAL_TEST_FIXTURES || '';
 const visualTestManifest = process.env.CHU_VISUAL_TEST_MANIFEST || '';
-const isVisualTest = Boolean(visualTestDir && (visualTestFixtures || visualTestManifest));
+const pro6xTestDir = process.env.CHU_PRO6X_TEST_DIR || '';
+const pro6xTestFixtures = process.env.CHU_PRO6X_TEST_FIXTURES || '';
+const isVisualTest = Boolean(
+  (visualTestDir && (visualTestFixtures || visualTestManifest)) ||
+  (pro6xTestDir && pro6xTestFixtures)
+);
 
 function isSupportedFile(filePath) {
   if (!filePath || typeof filePath !== 'string') return false;
@@ -154,6 +159,11 @@ function buildMenu() {
         click: () => sendMenuAction('open-file')
       },
       {
+        label: 'Pro6x 투명 악보 변환기...',
+        accelerator: 'CmdOrCtrl+Shift+P',
+        click: () => sendMenuAction('open-pro6x')
+      },
+      {
         label: '현재 탭 닫기',
         accelerator: 'CmdOrCtrl+W',
         click: () => sendMenuAction('close-tab')
@@ -238,6 +248,54 @@ function buildMenu() {
 
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
+}
+
+function scanPptFilesFromPaths(inputPaths, maxDepth = 3) {
+  const found = [];
+  const seen = new Set();
+
+  function walk(targetPath, depth) {
+    if (!targetPath || typeof targetPath !== 'string' || !fs.existsSync(targetPath)) return;
+    let stat;
+    try {
+      stat = fs.statSync(targetPath);
+    } catch (_e) {
+      return;
+    }
+
+    if (stat.isFile()) {
+      const base = path.basename(targetPath);
+      if (base.startsWith('~$') || base.startsWith('._')) return;
+      const ext = path.extname(base).toLowerCase();
+      if (ext === '.pptx' || ext === '.ppt') {
+        const resolved = path.resolve(targetPath);
+        if (!seen.has(resolved)) {
+          seen.add(resolved);
+          found.push(resolved);
+        }
+      }
+      return;
+    }
+
+    if (stat.isDirectory() && depth <= maxDepth) {
+      let entries = [];
+      try {
+        entries = fs.readdirSync(targetPath);
+      } catch (_e) {
+        return;
+      }
+      for (const name of entries) {
+        if (name.startsWith('.')) continue;
+        walk(path.join(targetPath, name), depth + 1);
+      }
+    }
+  }
+
+  for (const p of Array.isArray(inputPaths) ? inputPaths : []) {
+    walk(p, 0);
+  }
+  found.sort((a, b) => path.basename(a).localeCompare(path.basename(b), 'ko', { numeric: true }));
+  return found;
 }
 
 function registerIpc() {
@@ -383,6 +441,88 @@ function registerIpc() {
     menu.popup({ window: mainWindow });
     return true;
   });
+
+  // Pro6x transparent sheet-music batch converter native file/folder IPC
+  ipcMain.handle('pro6x:pick-files', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '변환할 PPT / PPTX 파일 선택 (여러 개 가능)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'PowerPoint 파일 (PPTX/PPT)', extensions: ['pptx', 'ppt'] },
+        { name: '모든 파일', extensions: ['*'] }
+      ]
+    });
+    if (res.canceled) return [];
+    return scanPptFilesFromPaths(res.filePaths);
+  });
+
+  ipcMain.handle('pro6x:pick-folder', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'PPT / PPTX 파일이 들어 있는 폴더 선택',
+      properties: ['openDirectory']
+    });
+    if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+      return { canceled: true, folderPath: '', filePaths: [] };
+    }
+    const folderPath = res.filePaths[0];
+    return {
+      canceled: false,
+      folderPath,
+      filePaths: scanPptFilesFromPaths([folderPath])
+    };
+  });
+
+  ipcMain.handle('pro6x:scan-paths', (_event, paths) => {
+    return scanPptFilesFromPaths(paths);
+  });
+
+  ipcMain.handle('pro6x:choose-export-dir', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '변환된 .pro6x 파일을 저장할 폴더 선택',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+      return { canceled: true, folderPath: '' };
+    }
+    return { canceled: false, folderPath: res.filePaths[0] };
+  });
+
+  ipcMain.handle('pro6x:write-in-dir', (_event, { folderPath, fileName, bytes }) => {
+    if (!folderPath || !fileName || !bytes) {
+      throw new Error('저장 경로 또는 파일 데이터가 올바르지 않습니다.');
+    }
+    const baseDir = path.resolve(folderPath);
+    const safeName = path.basename(String(fileName));
+    const dest = path.resolve(baseDir, safeName);
+    if (!dest.startsWith(baseDir + path.sep) && dest !== baseDir) {
+      throw new Error('허용되지 않은 저장 경로입니다.');
+    }
+    fs.mkdirSync(baseDir, { recursive: true });
+    fs.writeFileSync(dest, Buffer.from(bytes));
+    return { ok: true, savedPath: dest };
+  });
+
+  ipcMain.handle('pro6x:save-file', async (_event, { defaultName, bytes, ext }) => {
+    const extension = String(ext || 'pro6x').replace(/^\./, '');
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: '파일 저장',
+      defaultPath: defaultName || `output.${extension}`,
+      filters: [{ name: `${extension.toUpperCase()} 파일`, extensions: [extension] }]
+    });
+    if (res.canceled || !res.filePath) {
+      return { canceled: true, savedPath: '' };
+    }
+    fs.writeFileSync(res.filePath, Buffer.from(bytes));
+    return { canceled: false, savedPath: res.filePath };
+  });
+
+  ipcMain.handle('pro6x:open-folder', async (_event, folderPath) => {
+    if (folderPath && fs.existsSync(folderPath)) {
+      await shell.openPath(folderPath);
+      return true;
+    }
+    return false;
+  });
 }
 
 function createWindow() {
@@ -467,7 +607,9 @@ function createWindow() {
 
   if (isVisualTest) {
     mainWindow.webContents.once('did-finish-load', () => {
-      if (visualTestManifest) {
+      if (pro6xTestDir && pro6xTestFixtures) {
+        runPro6xVisualTest(mainWindow, pro6xTestDir, pro6xTestFixtures);
+      } else if (visualTestManifest) {
         runManifestVisualTest(mainWindow, visualTestDir, visualTestManifest);
       } else {
         runVisualTest(mainWindow, visualTestDir, visualTestFixtures);

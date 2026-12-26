@@ -637,4 +637,177 @@ async function runManifestVisualTest(mainWindow, outDir, manifestPath) {
   }
 }
 
-module.exports = { runVisualTest, runManifestVisualTest };
+async function runPro6xVisualTest(mainWindow, outDir, fixturesDir) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const exportDir = path.join(outDir, 'exported');
+  fs.mkdirSync(exportDir, { recursive: true });
+  const wc = mainWindow.webContents;
+
+  const report = {
+    platform: process.platform,
+    arch: process.arch,
+    electronVersion: process.versions.electron,
+    chromiumVersion: process.versions.chrome,
+    appVersion: app.getVersion(),
+    timestamp: new Date().toISOString(),
+    scenes: [],
+    states: {},
+    exportedFiles: [],
+    errors: []
+  };
+
+  const watchdog = setTimeout(() => {
+    report.errors.push('watchdog_timeout_120s');
+    try {
+      fs.writeFileSync(path.join(outDir, 'pro6x-report.json'), JSON.stringify(report, null, 2), 'utf8');
+    } catch (_e) {}
+    app.exit(1);
+  }, 120000);
+
+  wc.on('console-message', (_event, level, message) => {
+    if (level >= 3) {
+      report.errors.push(`console.error: ${message}`);
+    }
+  });
+  wc.on('render-process-gone', (_event, details) => {
+    report.errors.push(`render-process-gone: ${details.reason}`);
+  });
+
+  try {
+    await waitForCondition(
+      wc,
+      "document.getElementById('welcome-meta')?.textContent?.includes('CHU') || document.getElementById('welcome-meta')?.textContent?.length > 0",
+      15000,
+      'welcome-meta'
+    );
+
+    const clickedBtn = await wc.executeJavaScript(`(() => {
+      const btn = document.getElementById('btn-pro6x');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    if (!clickedBtn) throw new Error('missing #btn-pro6x');
+
+    const rootOk = await waitForCondition(
+      wc,
+      "Boolean(document.querySelector('.pro6x-root') && document.querySelector('.pro6x-pane')?.__chuPro6x)",
+      10000,
+      'pro6x-root'
+    );
+    if (!rootOk) throw new Error('pro6x view failed to mount');
+
+    const pptxPaths = fs
+      .readdirSync(fixturesDir)
+      .filter((n) => /\.(pptx?|PPTX?)$/.test(n) && !n.startsWith('~$'))
+      .sort()
+      .map((n) => path.join(fixturesDir, n));
+
+    if (pptxPaths.length === 0) throw new Error(`no pptx fixtures in ${fixturesDir}`);
+
+    await wc.executeJavaScript(
+      `document.querySelector('.pro6x-pane').__chuPro6x.addFilesFromPaths(${JSON.stringify(pptxPaths)})`
+    );
+
+    const loadedOk = await waitForCondition(
+      wc,
+      `document.querySelectorAll('.pro6x-song-card').length === ${pptxPaths.length} && Boolean(document.querySelector('.pro6x-drag-box') && !document.querySelector('.pro6x-drag-box').hidden)`,
+      30000,
+      'pro6x-songs-loaded'
+    );
+    if (!loadedOk) report.errors.push('songs_load_timeout');
+
+    await settleFrames(wc, 600);
+    report.states.pip = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+    await capture(wc, outDir, '01-pro6x-pip.png', report, {
+      label: 'Pro6x 기본 모드 (PIP 회피 + 하단, 블러 84%)',
+      settleMs: 400
+    });
+
+    // Switch to top preset + blur 45%
+    await wc.executeJavaScript(`(() => {
+      const btn = document.querySelector('button[data-preset="top"]');
+      if (btn) btn.click();
+      const blur = document.getElementById('pro6x-blur-range');
+      if (blur) {
+        blur.value = '45';
+        blur.dispatchEvent(new Event('input', { bubbles: true }));
+        blur.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
+    await settleFrames(wc, 500);
+    report.states.topBlur45 = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+    await capture(wc, outDir, '02-pro6x-top-blur45.png', report, {
+      label: 'Pro6x 상단 치우침 + 블러 45%',
+      settleMs: 400
+    });
+
+    // Switch to slide preset + scale 120% + real mouse drag (+80, -40)
+    await wc.executeJavaScript(`(() => {
+      const btn = document.querySelector('button[data-preset="slide"]');
+      if (btn) btn.click();
+      const scale = document.getElementById('pro6x-scale-range');
+      if (scale) {
+        scale.value = '120';
+        scale.dispatchEvent(new Event('input', { bubbles: true }));
+        scale.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    })()`);
+    await settleFrames(wc, 450);
+
+    const boxCenter = await wc.executeJavaScript(`(() => {
+      const el = document.querySelector('.pro6x-drag-box');
+      if (!el || el.hidden) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height };
+    })()`);
+
+    if (boxCenter) {
+      const sx = boxCenter.x;
+      const sy = boxCenter.y;
+      const ex = sx + 80;
+      const ey = sy - 40;
+      wc.sendInputEvent({ type: 'mouseMove', x: sx, y: sy });
+      await sleep(80);
+      wc.sendInputEvent({ type: 'mouseDown', x: sx, y: sy, button: 'left', clickCount: 1 });
+      const steps = 10;
+      for (let i = 1; i <= steps; i++) {
+        const mx = Math.round(sx + ((ex - sx) * i) / steps);
+        const my = Math.round(sy + ((ey - sy) * i) / steps);
+        wc.sendInputEvent({ type: 'mouseMove', x: mx, y: my, button: 'left' });
+        await sleep(25);
+      }
+      wc.sendInputEvent({ type: 'mouseUp', x: ex, y: ey, button: 'left', clickCount: 1 });
+    } else {
+      report.errors.push('missing_drag_box_for_drag');
+    }
+
+    await settleFrames(wc, 500);
+    report.states.customDrag = await wc.executeJavaScript("document.querySelector('.pro6x-pane').__chuPro6x.getStateSummary()");
+    report.stateSummary = report.states.customDrag;
+    await capture(wc, outDir, '03-pro6x-custom-drag.png', report, {
+      label: 'Pro6x 원래 PPT 그대로 + 120% 확대 + 드래그 이동',
+      settleMs: 400
+    });
+
+    // Export batch .pro6x files
+    report.exportedFiles = await wc.executeJavaScript(
+      `document.querySelector('.pro6x-pane').__chuPro6x.exportBatchToDir(${JSON.stringify(exportDir)})`
+    );
+
+    fs.writeFileSync(path.join(outDir, 'pro6x-report.json'), JSON.stringify(report, null, 2), 'utf8');
+    console.log(
+      `PRO6X_VISUAL_TEST_DONE scenes=${report.scenes.length} exported=${report.exportedFiles.length} errors=${report.errors.length}`
+    );
+    clearTimeout(watchdog);
+    app.exit(0);
+  } catch (err) {
+    report.errors.push(`fatal: ${err && (err.stack || err.message || String(err))}`);
+    fs.writeFileSync(path.join(outDir, 'pro6x-report.json'), JSON.stringify(report, null, 2), 'utf8');
+    console.error('PRO6X_VISUAL_TEST_FAILED:', err);
+    clearTimeout(watchdog);
+    app.exit(1);
+  }
+}
+
+module.exports = { runVisualTest, runManifestVisualTest, runPro6xVisualTest };

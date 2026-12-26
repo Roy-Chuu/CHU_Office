@@ -30,6 +30,14 @@ contextBridge.exposeInMainWorld('chuAPI', {
   applyDefaultApps: (exts) => ipcRenderer.invoke('default-apps:apply', exts),
   showContextMenu: (payload) => ipcRenderer.invoke('context-menu:show', payload),
 
+  pro6xPickFiles: () => ipcRenderer.invoke('pro6x:pick-files'),
+  pro6xPickFolder: () => ipcRenderer.invoke('pro6x:pick-folder'),
+  pro6xScanPaths: (paths) => ipcRenderer.invoke('pro6x:scan-paths', paths),
+  pro6xChooseExportDir: () => ipcRenderer.invoke('pro6x:choose-export-dir'),
+  pro6xWriteInDir: (payload) => ipcRenderer.invoke('pro6x:write-in-dir', payload),
+  pro6xSaveFile: (payload) => ipcRenderer.invoke('pro6x:save-file', payload),
+  pro6xOpenFolder: (folderPath) => ipcRenderer.invoke('pro6x:open-folder', folderPath),
+
   onOpenExternalFile: (cb) => subscribe('file:open-external', cb),
   onMenuAction: (cb) => subscribe('menu:action', cb),
   onFoundInPage: (cb) => subscribe('find:result', cb),

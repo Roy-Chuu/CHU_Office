@@ -5,6 +5,7 @@ import { renderPptx } from './viewers/pptxViewer.js';
 import { renderSpreadsheet } from './viewers/xlsxViewer.js';
 import { renderLegacy } from './viewers/legacyViewer.js';
 import { renderText } from './viewers/textViewer.js';
+import { renderPro6xConverter } from './pro6x/pro6xView.js';
 
 const api = window.chuAPI;
 
@@ -29,6 +30,7 @@ const els = {
   tabsContainer: document.getElementById('tabs-container'),
   btnOpenTab: document.getElementById('btn-open-tab'),
   btnWelcomeOpen: document.getElementById('btn-welcome-open'),
+  btnWelcomePro6x: document.getElementById('btn-welcome-pro6x'),
   btnWelcomeDefaultApps: document.getElementById('btn-welcome-default-apps'),
   welcomeView: document.getElementById('welcome-view'),
   welcomeMeta: document.getElementById('welcome-meta'),
@@ -45,6 +47,7 @@ const els = {
 
   btnCopyAll: document.getElementById('btn-copy-all'),
   btnFind: document.getElementById('btn-find'),
+  btnPro6x: document.getElementById('btn-pro6x'),
   btnCheckUpdate: document.getElementById('btn-check-update'),
   btnSettings: document.getElementById('btn-settings'),
 
@@ -149,9 +152,14 @@ function syncToolbarForActiveTab() {
   const tab = getActiveTab();
   const hasTab = Boolean(tab);
 
+  const isSpecialTool = tab && tab.ext === 'pro6x';
   els.welcomeView.hidden = hasTab;
   els.viewersHost.hidden = !hasTab;
-  els.btnCopyAll.disabled = !hasTab || !tab?.handle;
+  els.btnCopyAll.disabled = !hasTab || !tab?.handle || isSpecialTool;
+  els.btnZoomOut.disabled = !hasTab || isSpecialTool;
+  els.btnZoomIn.disabled = !hasTab || isSpecialTool;
+  els.btnZoomReset.disabled = !hasTab || isSpecialTool;
+  els.btnFind.disabled = !hasTab || isSpecialTool;
 
   if (!tab) {
     els.docStatus.textContent = '';
@@ -257,6 +265,7 @@ async function renderByExt(tab, bytes) {
     api,
     libreOfficePath: state.appInfo.libreOfficePath,
     onToast: showToast,
+    onSendToPro6x: (payload) => openPro6xTab({ fileData: payload }),
     onStatus: (text) => {
       tab.statusText = text;
       if (state.activeTabId === tab.id) {
@@ -347,6 +356,50 @@ async function openTabFromData({ filePath, fileName, ext, bytes }) {
     if (state.activeTabId === tab.id) {
       syncToolbarForActiveTab();
     }
+  }
+}
+
+function openPro6xTab(initial = null) {
+  let existing = state.tabs.find((t) => t.ext === 'pro6x');
+  if (!existing) {
+    const pane = document.createElement('div');
+    pane.className = 'viewer-pane pro6x-pane';
+    els.viewersHost.appendChild(pane);
+
+    const tab = {
+      id: state.nextTabId++,
+      filePath: '__chu_pro6x__',
+      fileName: 'Pro6x 투명 악보 변환',
+      ext: 'pro6x',
+      pane,
+      handle: null,
+      zoom: 1,
+      activeMode: null,
+      statusText: '대기 중'
+    };
+
+    const handle = renderPro6xConverter({
+      container: pane,
+      api,
+      onToast: showToast,
+      onStatus: (text) => {
+        tab.statusText = text;
+        if (state.activeTabId === tab.id) {
+          els.docStatus.textContent = text;
+        }
+      }
+    });
+    tab.handle = handle;
+    state.tabs.push(tab);
+    existing = tab;
+  }
+
+  activateTab(existing.id);
+
+  if (initial?.paths?.length) {
+    existing.handle?.addFilesFromPaths?.(initial.paths);
+  } else if (initial?.fileData) {
+    existing.handle?.addFileData?.(initial.fileData);
   }
 }
 
@@ -694,7 +747,9 @@ async function saveSettingsFromModal() {
 // Event bindings
 els.btnOpenTab.addEventListener('click', openFileDialog);
 els.btnWelcomeOpen.addEventListener('click', openFileDialog);
+els.btnWelcomePro6x.addEventListener('click', () => openPro6xTab());
 els.btnWelcomeDefaultApps.addEventListener('click', () => openSettingsModal(true));
+els.btnPro6x.addEventListener('click', () => openPro6xTab());
 els.btnZoomOut.addEventListener('click', () => setZoom((getActiveTab()?.zoom || 1) - 0.1));
 els.btnZoomIn.addEventListener('click', () => setZoom((getActiveTab()?.zoom || 1) + 0.1));
 els.btnZoomReset.addEventListener('click', () => setZoom(1));
@@ -765,6 +820,20 @@ window.addEventListener('drop', async (e) => {
   dragDepth = 0;
   els.dropOverlay.hidden = true;
   const files = Array.from(e.dataTransfer?.files || []);
+  const activeTab = getActiveTab();
+  if (activeTab && activeTab.ext === 'pro6x') {
+    const filePaths = files.map((f) => f.path).filter(Boolean);
+    if (filePaths.length > 0) {
+      await activeTab.handle?.addFilesFromPaths?.(filePaths);
+    } else {
+      for (const file of files) {
+        if (!/\.(pptx?|PPTX?)$/.test(file.name)) continue;
+        const ab = await file.arrayBuffer();
+        await activeTab.handle?.addFileData?.({ fileName: file.name, bytes: new Uint8Array(ab) });
+      }
+    }
+    return;
+  }
   for (const file of files) {
     if (file.path) {
       await openFilePath(file.path);
@@ -790,6 +859,9 @@ api.onMenuAction((action) => {
   switch (action) {
     case 'open-file':
       openFileDialog();
+      break;
+    case 'open-pro6x':
+      openPro6xTab();
       break;
     case 'close-tab':
       if (state.activeTabId !== null) closeTab(state.activeTabId);

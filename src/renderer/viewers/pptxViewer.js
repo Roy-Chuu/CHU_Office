@@ -37,7 +37,7 @@ export async function extractPptxSlidesText(uint8) {
   return slides;
 }
 
-export async function renderPptx({ bytes, container, api, onToast, onStatus }) {
+export async function renderPptx({ bytes, filePath, fileName, container, api, onToast, onStatus, onSendToPro6x }) {
   onStatus?.('프레젠테이션 분석 중...');
 
   const copyBytes = new Uint8Array(bytes).slice();
@@ -157,6 +157,14 @@ export async function renderPptx({ bytes, container, api, onToast, onStatus }) {
           { id: 'slide', label: '슬라이드 보기' },
           { id: 'text', label: '텍스트 보기' }
         ],
+    extraActions: onSendToPro6x
+      ? [
+          {
+            label: 'Pro6x 변환으로 보내기',
+            onClick: () => onSendToPro6x({ filePath, fileName, bytes: copyBytes })
+          }
+        ]
+      : null,
     getAllText,
     setZoom(scale) {
       dragSelect.clear();

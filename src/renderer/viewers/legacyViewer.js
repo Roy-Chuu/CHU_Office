@@ -1,6 +1,6 @@
 import { renderPdf } from './pdfViewer.js';
 
-export async function renderLegacy({ filePath, ext, container, onStatus, api, libreOfficePath }) {
+export async function renderLegacy({ filePath, fileName, bytes, ext, container, onStatus, api, libreOfficePath, onSendToPro6x }) {
   const isPpt = ext === 'ppt';
   onStatus?.(isPpt ? '구형 PPT 텍스트 추출 중...' : '구형 DOC 텍스트 추출 중...');
 
@@ -113,22 +113,32 @@ export async function renderLegacy({ filePath, ext, container, onStatus, api, li
   }
 
   return {
-    extraActions: libreOfficePath
-      ? [
-          {
-            label: 'LibreOffice 서식 보기',
-            onClick: async () => {
-              if (showingPdf) {
-                showingPdf = false;
-                root.style.display = 'flex';
-                pdfHost.style.display = 'none';
-              } else {
-                await convertWithLo();
+    extraActions: [
+      ...(isPpt && onSendToPro6x
+        ? [
+            {
+              label: 'Pro6x 변환으로 보내기',
+              onClick: () => onSendToPro6x({ filePath, fileName, bytes })
+            }
+          ]
+        : []),
+      ...(libreOfficePath
+        ? [
+            {
+              label: 'LibreOffice 서식 보기',
+              onClick: async () => {
+                if (showingPdf) {
+                  showingPdf = false;
+                  root.style.display = 'flex';
+                  pdfHost.style.display = 'none';
+                } else {
+                  await convertWithLo();
+                }
               }
             }
-          }
-        ]
-      : [],
+          ]
+        : [])
+    ],
     getAllText() {
       if (showingPdf && activePdfHandle) {
         return activePdfHandle.getAllText() || currentText;
