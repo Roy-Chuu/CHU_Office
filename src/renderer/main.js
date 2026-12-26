@@ -29,6 +29,7 @@ const els = {
   tabsContainer: document.getElementById('tabs-container'),
   btnOpenTab: document.getElementById('btn-open-tab'),
   btnWelcomeOpen: document.getElementById('btn-welcome-open'),
+  btnWelcomeDefaultApps: document.getElementById('btn-welcome-default-apps'),
   welcomeView: document.getElementById('welcome-view'),
   welcomeMeta: document.getElementById('welcome-meta'),
   viewersHost: document.getElementById('viewers-host'),
@@ -76,6 +77,15 @@ const els = {
   inputGithubRepo: document.getElementById('input-github-repo'),
   inputAutoUpdate: document.getElementById('input-auto-update'),
   settingsInfoBox: document.getElementById('settings-info-box'),
+  defaultAppsSection: document.getElementById('default-apps-section'),
+  defaultAppsSub: document.getElementById('default-apps-sub'),
+  defaultAppsGrid: document.getElementById('default-apps-grid'),
+  defaultAppsResult: document.getElementById('default-apps-result'),
+  btnDaSelectAll: document.getElementById('btn-da-select-all'),
+  btnDaSelectRecommended: document.getElementById('btn-da-select-recommended'),
+  btnDaSelectNone: document.getElementById('btn-da-select-none'),
+  btnDaApply: document.getElementById('btn-da-apply'),
+  btnDaRefresh: document.getElementById('btn-da-refresh'),
 
   toast: document.getElementById('toast')
 };
@@ -536,8 +546,119 @@ async function installAvailableUpdate(preferKind = 'dmg') {
   }
 }
 
+// Default Apps (macOS LaunchServices)
+let defaultAppsStatus = null;
+
+function renderDefaultAppsGrid(status) {
+  defaultAppsStatus = status;
+  const items = status?.items || [];
+  els.defaultAppsGrid.replaceChildren();
+
+  if (status && !status.supported) {
+    els.defaultAppsSub.textContent =
+      '현재 OS에서는 미리보기만 표시됩니다. 실제 확장자 연결 등록은 macOS(인텔 iMac)에서 동작합니다.';
+    els.btnDaApply.disabled = true;
+  } else {
+    els.defaultAppsSub.textContent =
+      '원하는 확장자를 선택하면 Finder에서 더블클릭할 때 CHU_Office로 바로 열립니다.';
+    els.btnDaApply.disabled = false;
+  }
+
+  for (const item of items) {
+    const label = document.createElement('label');
+    label.className = `da-item${item.isDefault ? ' is-default' : ''}`;
+    label.title = item.currentHandler
+      ? `현재 기본 앱: ${item.currentHandlerName} (${item.currentHandler})`
+      : item.label;
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.dataset.ext = item.ext;
+    cb.dataset.recommended = item.recommended ? '1' : '0';
+    cb.checked = item.isDefault || Boolean(item.recommended);
+
+    const body = document.createElement('div');
+    body.className = 'da-item-body';
+
+    const top = document.createElement('div');
+    top.className = 'da-item-top';
+
+    const extSpan = document.createElement('span');
+    extSpan.className = 'da-ext';
+    extSpan.textContent = `.${item.ext}`;
+
+    const badge = document.createElement('span');
+    badge.className = `da-badge${item.isDefault ? ' ok' : ''}`;
+    badge.textContent = item.isDefault ? '기본 앱' : (item.currentHandlerName || '미지정');
+
+    const desc = document.createElement('div');
+    desc.className = 'da-label';
+    desc.textContent = `${item.category} · ${item.label}`;
+
+    top.append(extSpan, badge);
+    body.append(top, desc);
+    label.append(cb, body);
+    els.defaultAppsGrid.appendChild(label);
+  }
+}
+
+async function loadDefaultAppsStatus() {
+  els.defaultAppsResult.className = 'default-apps-result';
+  els.defaultAppsResult.textContent = '확인 중...';
+  try {
+    const status = await api.getDefaultAppsStatus();
+    renderDefaultAppsGrid(status);
+    const defaultCount = (status.items || []).filter((i) => i.isDefault).length;
+    els.defaultAppsResult.textContent = status.supported
+      ? `현재 ${defaultCount}개 확장자가 CHU_Office로 연결됨`
+      : 'macOS에서 실행 시 자동 연결됩니다.';
+  } catch (err) {
+    els.defaultAppsResult.className = 'default-apps-result err';
+    els.defaultAppsResult.textContent = `상태 조회 실패: ${err.message}`;
+  }
+}
+
+async function applySelectedDefaultApps() {
+  const checked = Array.from(els.defaultAppsGrid.querySelectorAll('input[type="checkbox"]:checked'))
+    .map((cb) => cb.dataset.ext)
+    .filter(Boolean);
+  if (checked.length === 0) {
+    els.defaultAppsResult.className = 'default-apps-result err';
+    els.defaultAppsResult.textContent = '하나 이상의 확장자를 선택해 주세요.';
+    return;
+  }
+
+  els.btnDaApply.disabled = true;
+  els.defaultAppsResult.className = 'default-apps-result';
+  els.defaultAppsResult.textContent = `${checked.length}개 확장자 등록 중...`;
+  try {
+    const res = await api.applyDefaultApps(checked);
+    if (res.status) renderDefaultAppsGrid(res.status);
+    els.defaultAppsResult.className = `default-apps-result ${res.ok ? 'ok' : 'err'}`;
+    els.defaultAppsResult.textContent = res.message || '';
+    showToast(res.message || (res.ok ? '기본 프로그램 설정을 완료했습니다.' : '설정에 실패했습니다.'), 3800);
+  } catch (err) {
+    els.defaultAppsResult.className = 'default-apps-result err';
+    els.defaultAppsResult.textContent = `실패: ${err.message}`;
+    showToast(`기본 프로그램 설정 실패: ${err.message}`, 3500);
+  } finally {
+    if (!defaultAppsStatus || defaultAppsStatus.supported) {
+      els.btnDaApply.disabled = false;
+    }
+  }
+}
+
+function setDefaultAppChecks(mode) {
+  const boxes = els.defaultAppsGrid.querySelectorAll('input[type="checkbox"]');
+  for (const cb of boxes) {
+    if (mode === 'all') cb.checked = true;
+    else if (mode === 'none') cb.checked = false;
+    else if (mode === 'recommended') cb.checked = cb.dataset.recommended === '1';
+  }
+}
+
 // Settings modal
-function openSettingsModal() {
+function openSettingsModal(focusDefaultApps = false) {
   const s = state.appInfo.settings || {};
   els.inputGithubRepo.value = s.githubRepo || '';
   els.inputAutoUpdate.checked = s.autoCheckUpdates !== false;
@@ -548,6 +669,12 @@ function openSettingsModal() {
     `현재 버전: <strong>v${escapeHtml(state.appInfo.version)}</strong> (${escapeHtml(state.appInfo.platform)} / ${escapeHtml(state.appInfo.arch)})<br/>` +
     `LibreOffice 연동: ${escapeHtml(loStatus)}`;
   els.settingsModal.hidden = false;
+  loadDefaultAppsStatus();
+  if (focusDefaultApps && els.defaultAppsSection) {
+    setTimeout(() => {
+      els.defaultAppsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }
 }
 
 function closeSettingsModal() {
@@ -567,6 +694,7 @@ async function saveSettingsFromModal() {
 // Event bindings
 els.btnOpenTab.addEventListener('click', openFileDialog);
 els.btnWelcomeOpen.addEventListener('click', openFileDialog);
+els.btnWelcomeDefaultApps.addEventListener('click', () => openSettingsModal(true));
 els.btnZoomOut.addEventListener('click', () => setZoom((getActiveTab()?.zoom || 1) - 0.1));
 els.btnZoomIn.addEventListener('click', () => setZoom((getActiveTab()?.zoom || 1) + 0.1));
 els.btnZoomReset.addEventListener('click', () => setZoom(1));
@@ -608,6 +736,11 @@ els.btnSettingsSave.addEventListener('click', saveSettingsFromModal);
 els.btnSettingsTestUpdate.addEventListener('click', () => {
   runUpdateCheck(true, els.inputGithubRepo.value.trim());
 });
+els.btnDaSelectAll.addEventListener('click', () => setDefaultAppChecks('all'));
+els.btnDaSelectRecommended.addEventListener('click', () => setDefaultAppChecks('recommended'));
+els.btnDaSelectNone.addEventListener('click', () => setDefaultAppChecks('none'));
+els.btnDaApply.addEventListener('click', applySelectedDefaultApps);
+els.btnDaRefresh.addEventListener('click', loadDefaultAppsStatus);
 els.settingsModal.addEventListener('click', (e) => {
   if (e.target === els.settingsModal) closeSettingsModal();
 });
@@ -680,7 +813,13 @@ api.onMenuAction((action) => {
       runUpdateCheck(true);
       break;
     case 'open-settings':
-      openSettingsModal();
+      openSettingsModal(false);
+      break;
+    case 'open-default-apps':
+      openSettingsModal(true);
+      break;
+    case 'notify-copied-selection':
+      showToast('선택한 텍스트를 복사했습니다.');
       break;
     default:
       break;
@@ -711,11 +850,51 @@ api.onUpdateProgress((p) => {
   }
 });
 
-// Keyboard Escape closes modal/find bar
+// Custom continuous drag-selection clipboard support (Cmd+C / Ctrl+C)
+document.addEventListener('copy', (e) => {
+  const activeEl = document.activeElement;
+  if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
+    return;
+  }
+  const nativeSel = window.getSelection()?.toString() || '';
+  if (nativeSel.length > 0) return;
+
+  const tab = getActiveTab();
+  const customText = tab?.pane?.__chuSelectedText || '';
+  if (!customText) return;
+
+  if (e.clipboardData) {
+    e.clipboardData.setData('text/plain', customText);
+    e.preventDefault();
+    showToast(`선택한 텍스트(${customText.length.toLocaleString()}자)를 복사했습니다.`);
+  }
+});
+
+// Native right-click context menu for quick copy
+els.viewersHost.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const tab = getActiveTab();
+  const nativeSel = window.getSelection()?.toString() || '';
+  const customSel = tab?.pane?.__chuSelectedText || '';
+  const selectedText = nativeSel || customSel;
+  api.showContextMenu({
+    hasSelection: Boolean(selectedText),
+    selectedText
+  });
+});
+
+// Keyboard Escape closes modal/find bar or clears active custom drag selection
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!els.settingsModal.hidden) closeSettingsModal();
     else if (!els.findBar.hidden) closeFindBar();
+    else {
+      const tab = getActiveTab();
+      if (tab?.pane) {
+        tab.pane.querySelectorAll('.chu-sel-overlay, .chu-copy-fab').forEach((n) => n.remove());
+        tab.pane.__chuSelectedText = '';
+      }
+    }
   }
 });
 

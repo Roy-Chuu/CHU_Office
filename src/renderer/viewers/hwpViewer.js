@@ -1,5 +1,6 @@
 import initRhwp, { HwpDocument } from '@rhwp/core';
 import rhwpWasmUrl from '@rhwp/core/rhwp_bg.wasm?url';
+import { attachSmoothDragSelect } from '../dragSelect.js';
 
 let rhwpInitPromise = null;
 
@@ -97,7 +98,7 @@ function getSvgBaseWidth(svgEl) {
   return Number.isFinite(w) && w > 0 ? w : 794;
 }
 
-export async function renderHwp({ bytes, container, onStatus }) {
+export async function renderHwp({ bytes, container, api, onToast, onStatus }) {
   onStatus?.('한글 엔진(WASM) 초기화 중...');
   await ensureRhwpReady();
 
@@ -207,6 +208,14 @@ export async function renderHwp({ bytes, container, onStatus }) {
     onStatus?.(`${pageCount}페이지`);
   }
 
+  const dragSelect = attachSmoothDragSelect({
+    pane: container,
+    cardSelector: '.hwp-page',
+    getTextElements: (card) => Array.from(card.querySelectorAll('svg text')),
+    onCopy: (text) => api?.writeClipboardText?.(text),
+    onToast
+  });
+
   function getAllText() {
     if (unicodeText) return unicodeText;
     return pageTexts.filter(Boolean).join('\n\n--- 페이지 구분 ---\n\n');
@@ -219,10 +228,12 @@ export async function renderHwp({ bytes, container, onStatus }) {
     ],
     getAllText,
     setZoom(scale) {
+      dragSelect.clear();
       currentScale = scale;
       applyScale();
     },
     setViewMode(mode) {
+      dragSelect.clear();
       currentMode = mode;
       if (mode === 'text') {
         populateTextMode();
@@ -235,6 +246,7 @@ export async function renderHwp({ bytes, container, onStatus }) {
     },
     destroy() {
       destroyed = true;
+      dragSelect.destroy();
       try {
         doc.free();
       } catch (_err) {

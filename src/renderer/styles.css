@@ -556,8 +556,34 @@ html, body {
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
 }
 
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
 .welcome-open-btn:hover {
   background: var(--primary-hover);
+}
+
+.welcome-secondary-btn {
+  padding: 11px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.welcome-secondary-btn:hover {
+  background: #f8fafc;
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .format-pills {
@@ -686,6 +712,12 @@ html, body {
 }
 
 /* HWP SVG text selection MUST stay enabled */
+.hwp-page,
+.pdf-page,
+.pptx-preview-slide-wrapper {
+  cursor: text;
+}
+
 .hwp-page svg {
   display: block;
   width: 100%;
@@ -701,7 +733,45 @@ html, body {
 
 .hwp-page svg text::selection,
 .hwp-page svg tspan::selection {
-  background: var(--selection-bg);
+  background: rgba(37, 99, 235, 0.28);
+}
+
+/* Smooth continuous drag-selection overlay & floating copy pill */
+.chu-sel-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  overflow: hidden;
+}
+
+.chu-sel-band {
+  position: absolute;
+  background: rgba(37, 99, 235, 0.24);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.chu-copy-fab {
+  position: absolute;
+  z-index: 25;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #1d4ed8;
+  border-radius: 99px;
+  background: #2563eb;
+  color: #ffffff;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.chu-copy-fab:hover {
+  background: #1d4ed8;
 }
 
 /* PDF text layer crispness & selection */
@@ -1034,10 +1104,158 @@ html, body {
 .modal-card {
   width: 100%;
   max-width: 460px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
   background: #ffffff;
   border-radius: 12px;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24);
   overflow: hidden;
+}
+
+.modal-card.modal-card-wide {
+  max-width: 680px;
+}
+
+.modal-body-scroll {
+  overflow-y: auto;
+  max-height: calc(90vh - 120px);
+}
+
+.settings-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 18px 0 16px;
+}
+
+.default-apps-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.default-apps-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.default-apps-quick {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.tool-btn.compact {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.default-apps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.da-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.da-item:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.da-item.is-default {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.da-item input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.da-item-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.da-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.da-ext {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+
+.da-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  color: #475569;
+  white-space: nowrap;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.da-badge.ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.da-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.default-apps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.default-apps-result {
+  font-size: 11.5px;
+  color: var(--text-sub);
+  flex: 1;
+  min-width: 140px;
+}
+
+.default-apps-result.ok {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.default-apps-result.err {
+  color: #b91c1c;
 }
 
 .modal-header {

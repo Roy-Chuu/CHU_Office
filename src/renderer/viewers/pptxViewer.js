@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { init as initPptxPreview } from 'pptx-preview';
+import { attachSmoothDragSelect } from '../dragSelect.js';
 
 export async function extractPptxSlidesText(uint8) {
   const zip = await JSZip.loadAsync(uint8);
@@ -36,7 +37,7 @@ export async function extractPptxSlidesText(uint8) {
   return slides;
 }
 
-export async function renderPptx({ bytes, container, onStatus }) {
+export async function renderPptx({ bytes, container, api, onToast, onStatus }) {
   onStatus?.('프레젠테이션 분석 중...');
 
   const copyBytes = new Uint8Array(bytes).slice();
@@ -117,6 +118,29 @@ export async function renderPptx({ bytes, container, onStatus }) {
     onStatus?.(`${extractedSlides.length}슬라이드 (텍스트 모드)`);
   }
 
+  const dragSelect = attachSmoothDragSelect({
+    pane: container,
+    cardSelector: '.pptx-preview-slide-wrapper',
+    getTextElements: (card) => {
+      const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          const p = node.parentElement;
+          if (!p || p.closest('.chu-sel-overlay, .chu-copy-fab')) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const parents = new Set();
+      let n;
+      while ((n = walker.nextNode())) {
+        if (n.parentElement) parents.add(n.parentElement);
+      }
+      return Array.from(parents);
+    },
+    onCopy: (text) => api?.writeClipboardText?.(text),
+    onToast
+  });
+
   function getAllText() {
     if (extractedSlides.length > 0) {
       return extractedSlides
@@ -135,12 +159,14 @@ export async function renderPptx({ bytes, container, onStatus }) {
         ],
     getAllText,
     setZoom(scale) {
+      dragSelect.clear();
       visualWrap.style.transform = `scale(${scale})`;
       visualWrap.style.transformOrigin = 'top center';
       textWrap.style.fontSize = `${Math.round(14 * scale)}px`;
     },
     setViewMode(mode) {
       if (previewFailed) return;
+      dragSelect.clear();
       currentMode = mode;
       if (mode === 'text') {
         visualWrap.style.display = 'none';
@@ -151,6 +177,7 @@ export async function renderPptx({ bytes, container, onStatus }) {
       }
     },
     destroy() {
+      dragSelect.destroy();
       if (previewer && typeof previewer.destroy === 'function') {
         try {
           previewer.destroy();

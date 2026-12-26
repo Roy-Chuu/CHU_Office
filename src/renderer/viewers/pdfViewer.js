@@ -1,5 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import 'pdfjs-dist/web/pdf_viewer.css';
+import { attachSmoothDragSelect } from '../dragSelect.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = './assets/pdf.worker.min.js';
 
@@ -60,7 +61,7 @@ function extractCleanPdfPageText(textContent) {
     .trim();
 }
 
-export async function renderPdf({ bytes, container, onStatus }) {
+export async function renderPdf({ bytes, container, api, onToast, onStatus }) {
   onStatus?.('PDF 문서 로딩 중...');
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(bytes),
@@ -352,6 +353,14 @@ export async function renderPdf({ bytes, container, onStatus }) {
     }
   }
 
+  const dragSelect = attachSmoothDragSelect({
+    pane: container,
+    cardSelector: '.pdf-page',
+    getTextElements: (card) => Array.from(card.querySelectorAll('.textLayer span')),
+    onCopy: (text) => api?.writeClipboardText?.(text),
+    onToast
+  });
+
   // Render page 1 eagerly so initial paint is crisp & immediate
   visiblePages.add(1);
   await renderPageSlot(1, renderGen);
@@ -429,6 +438,7 @@ export async function renderPdf({ bytes, container, onStatus }) {
       clearHitHighlight();
     },
     setZoom(zoomFactor) {
+      dragSelect.clear();
       const prevScrollRatio =
         container.scrollHeight > 0 ? container.scrollTop / container.scrollHeight : 0;
 
@@ -456,6 +466,7 @@ export async function renderPdf({ bytes, container, onStatus }) {
     destroy() {
       destroyed = true;
       renderGen++;
+      dragSelect.destroy();
       observer.disconnect();
       pendingQueue.length = 0;
       pendingSet.clear();

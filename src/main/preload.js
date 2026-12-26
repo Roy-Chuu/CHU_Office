@@ -26,6 +26,9 @@ contextBridge.exposeInMainWorld('chuAPI', {
   installUpdate: (asset) => ipcRenderer.invoke('updater:install', asset),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
   writeClipboardText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
+  getDefaultAppsStatus: () => ipcRenderer.invoke('default-apps:status'),
+  applyDefaultApps: (exts) => ipcRenderer.invoke('default-apps:apply', exts),
+  showContextMenu: (payload) => ipcRenderer.invoke('context-menu:show', payload),
 
   onOpenExternalFile: (cb) => subscribe('file:open-external', cb),
   onMenuAction: (cb) => subscribe('menu:action', cb),

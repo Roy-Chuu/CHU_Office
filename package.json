@@ -1,6 +1,6 @@
 {
   "name": "chu-office",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "macOS 10.13.6 High Sierra compatible integrated document viewer (HWP/HWPX/PDF/PPTX/PPT/DOCX/DOC/XLSX/XLS/CSV/MD/TXT)",
   "main": "src/main/main.js",
   "license": "MIT",
@@ -75,7 +75,33 @@
       "gatekeeperAssess": false,
       "identity": null,
       "extendInfo": {
-        "LSMinimumSystemVersion": "10.13.0"
+        "LSMinimumSystemVersion": "10.13.0",
+        "UTImportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "com.hancom.hwp",
+            "UTTypeDescription": "Hangul Word Processor Document",
+            "UTTypeConformsTo": ["public.data", "public.content"],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": ["hwp"]
+            }
+          },
+          {
+            "UTTypeIdentifier": "com.hancom.hwpx",
+            "UTTypeDescription": "HWPX Document",
+            "UTTypeConformsTo": ["public.zip-archive", "public.content"],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": ["hwpx"]
+            }
+          },
+          {
+            "UTTypeIdentifier": "net.daringfireball.markdown",
+            "UTTypeDescription": "Markdown Document",
+            "UTTypeConformsTo": ["public.plain-text"],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": ["md", "markdown"]
+            }
+          }
+        ]
       }
     },
     "dmg": {

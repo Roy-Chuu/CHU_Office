@@ -521,6 +521,63 @@ async function runManifestVisualTest(mainWindow, outDir, manifestPath) {
         await sleep(150);
       }
 
+      // Optional real mouse drag-selection check
+      let dragCopiedChars = 0;
+      let dragCopiedSample = '';
+      let dragBandCount = 0;
+      if (item.dragTest && !metrics.hasError) {
+        const dt = item.dragTest;
+        const paneInfo = await wc.executeJavaScript(`(() => {
+          const pane = document.querySelector('.viewer-pane:not(.hidden)');
+          if (!pane) return null;
+          pane.scrollTop = 0;
+          const r = pane.getBoundingClientRect();
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        })()`);
+        if (paneInfo) {
+          const x1 = Math.round(paneInfo.left + paneInfo.width * dt.fromXRatio);
+          const y1 = Math.round(paneInfo.top + paneInfo.height * dt.fromYRatio);
+          const x2 = Math.round(paneInfo.left + paneInfo.width * dt.toXRatio);
+          const y2 = Math.round(paneInfo.top + paneInfo.height * dt.toYRatio);
+
+          clipboard.writeText('');
+          wc.sendInputEvent({ type: 'mouseDown', x: x1, y: y1, button: 'left', clickCount: 1 });
+          await sleep(50);
+          const steps = 14;
+          for (let s = 1; s <= steps; s++) {
+            const mx = Math.round(x1 + ((x2 - x1) * s) / steps);
+            const my = Math.round(y1 + ((y2 - y1) * s) / steps);
+            wc.sendInputEvent({ type: 'mouseMove', x: mx, y: my, button: 'left' });
+            await sleep(25);
+          }
+          wc.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount: 1 });
+          await sleep(300);
+
+          dragBandCount = await wc.executeJavaScript(`(() => {
+            const pane = document.querySelector('.viewer-pane:not(.hidden)');
+            return pane ? pane.querySelectorAll('.chu-sel-band').length : 0;
+          })()`);
+
+          await capture(wc, outDir, `${item.id}-drag.png`, report, {
+            label: `${item.displayName} (연속 드래그 선택)`,
+            settleMs: 300
+          });
+
+          const clickedFab = await wc.executeJavaScript(`(() => {
+            const pane = document.querySelector('.viewer-pane:not(.hidden)');
+            const fab = pane ? pane.querySelector('.chu-copy-fab') : null;
+            if (fab) { fab.click(); return true; }
+            return false;
+          })()`);
+          await sleep(250);
+          if (clickedFab) {
+            const copiedDrag = clipboard.readText() || '';
+            dragCopiedChars = copiedDrag.length;
+            dragCopiedSample = copiedDrag.replace(/\s+/g, ' ').trim().slice(0, 100);
+          }
+        }
+      }
+
       const memoryMB = getMemoryMetricsMB();
       const itemSummary = {
         id: item.id,
@@ -539,6 +596,9 @@ async function runManifestVisualTest(mainWindow, outDir, manifestPath) {
         mode2Captured,
         findQuery: item.findQuery || null,
         findResult,
+        dragBandCount,
+        dragCopiedChars,
+        dragCopiedSample,
         memoryMB,
         errors: itemErrors
       };
@@ -547,6 +607,20 @@ async function runManifestVisualTest(mainWindow, outDir, manifestPath) {
       console.log(
         `[visual-test] Item ${item.id} done: ready=${readyOk} firstMs=${firstContentMs} readyMs=${readyMs} count=${metrics.pageOrSlideCount} copyChars=${copyAllChars} memMB=${memoryMB.totalWorkingSetMB} errors=${itemErrors.length}`
       );
+    }
+
+    if (process.env.CHU_CAPTURE_SETTINGS === '1') {
+      wc.send('menu:action', 'open-default-apps');
+      await waitForCondition(
+        wc,
+        "document.getElementById('settings-modal') && !document.getElementById('settings-modal').hidden && document.querySelectorAll('#default-apps-grid .da-item').length > 0",
+        5000,
+        'settings-default-apps'
+      );
+      await capture(wc, outDir, 'settings-default-apps.png', report, {
+        label: '설정 - 기본 프로그램 설정 (macOS)',
+        settleMs: 500
+      });
     }
 
     report.finalMemoryMB = getMemoryMetricsMB();

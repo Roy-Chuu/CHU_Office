@@ -27,6 +27,7 @@ const {
 } = require('./updater');
 
 const { runVisualTest, runManifestVisualTest } = require('./visualTest');
+const { getDefaultAppStatus, setDefaultApps } = require('./defaultApps');
 
 const SUPPORTED_EXTS = [
   'hwp', 'hwpx',
@@ -124,6 +125,10 @@ function buildMenu() {
           click: () => sendMenuAction('check-updates')
         },
         {
+          label: '기본 프로그램 설정...',
+          click: () => sendMenuAction('open-default-apps')
+        },
+        {
           label: '설정...',
           accelerator: 'CmdOrCtrl+,',
           click: () => sendMenuAction('open-settings')
@@ -165,6 +170,10 @@ function buildMenu() {
             {
               label: '업데이트 확인...',
               click: () => sendMenuAction('check-updates')
+            },
+            {
+              label: '기본 프로그램 설정...',
+              click: () => sendMenuAction('open-default-apps')
             },
             {
               label: '설정...',
@@ -340,6 +349,38 @@ function registerIpc() {
 
   ipcMain.handle('clipboard:write-text', (_event, text) => {
     clipboard.writeText(String(text || ''));
+    return true;
+  });
+
+  ipcMain.handle('default-apps:status', async () => {
+    return getDefaultAppStatus();
+  });
+
+  ipcMain.handle('default-apps:apply', async (_event, exts) => {
+    return setDefaultApps(exts);
+  });
+
+  ipcMain.handle('context-menu:show', (_event, payload = {}) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    const selectedText = typeof payload.selectedText === 'string' ? payload.selectedText : '';
+    const hasSelection = Boolean(payload.hasSelection && selectedText);
+    const menu = Menu.buildFromTemplate([
+      {
+        label: hasSelection ? `선택 영역 복사 (${selectedText.length.toLocaleString()}자)` : '복사',
+        enabled: hasSelection,
+        click: () => {
+          if (selectedText) {
+            clipboard.writeText(selectedText);
+            sendMenuAction('notify-copied-selection');
+          }
+        }
+      },
+      {
+        label: '전체 텍스트 복사',
+        click: () => sendMenuAction('copy-all')
+      }
+    ]);
+    menu.popup({ window: mainWindow });
     return true;
   });
 }
